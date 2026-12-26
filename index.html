@@ -4,6 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>BZH Counts</title>
+<meta name="theme-color" content="#2E7D4F">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="BZH Counts">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
 <style>
 :root{--bg:#f7f6f3;--card:#fff;--tx:#1f1f1e;--tx2:#5f5e5a;--line:#d9d7d0;
 --p-b:#185FA5;--p-bg:#E6F1FB;--p-tx:#0C447C;
@@ -49,6 +56,15 @@ input,select,textarea{font:inherit;width:100%;padding:9px 10px;border:1px solid 
 .pr{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--line)}
 .pr select{width:170px}
 .sum{margin-top:12px;padding:10px;border:1px solid var(--d-b);border-radius:8px;background:var(--d-bg);color:var(--d-tx);font-size:14px}
+.pb{padding:10px 0;border-top:1px solid var(--line)}
+.mem{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.mc{display:flex;align-items:center;gap:8px;border:1px solid var(--d-b);border-radius:8px;padding:4px 8px;background:var(--card);color:var(--d-tx);font-size:13px}
+.mc label{display:flex;align-items:center;gap:6px;margin:0;padding:0;border:0;background:none;color:inherit;font-size:13px}
+.mc input[type=checkbox]{width:auto;min-height:0}
+input.xf{font-size:13px}
+.mc input.xf{width:92px;min-height:32px;padding:4px 8px}
+.opt{border:1px solid;border-radius:12px;padding:12px;margin:0 0 10px}
+.opt p{margin:4px 0 10px;font-size:13px;color:var(--tx2)}
 .err{min-height:20px;color:var(--neg);font-size:13px;margin-top:8px}
 table{width:100%;border-collapse:collapse;font-size:14px}
 th{font-weight:500;color:var(--tx2);font-size:12px;text-align:right;padding:4px 0}
@@ -118,12 +134,26 @@ function benLabel(a,x){
  return x.type==="couple"?"Couple "+(coupleNames(a,f)||f.name):"Foyer "+f.name;
 }
 function split(x){
- var c=Math.round(x.amount*100),ids=Object.keys(x.parts).filter(function(k){return x.parts[k]>0});
- var P=ids.reduce(function(s,k){return s+x.parts[k]},0),alloc={};
- if(!P)return {c:c,P:0,alloc:alloc};
- var given=0;ids.forEach(function(k){alloc[k]=Math.floor(c*x.parts[k]/P);given+=alloc[k]});
- var rem=c-given;for(var i=0;rem>0;i=(i+1)%ids.length,rem--)alloc[ids[i]]++;
- return {c:c,P:P,alloc:alloc};
+ var c=Math.round(x.amount*100),fx=x.fixed||{},par=x.parts||{},alloc={},F=0;
+ Object.keys(fx).forEach(function(k){var v=Math.round(fx[k]*100);if(v>0){alloc[k]=v;F+=v}});
+ var R=c-F,ids=Object.keys(par).filter(function(k){return par[k]>0});
+ var P=ids.reduce(function(t,k){return t+par[k]},0),ok=R>=0&&(P>0||R===0);
+ if(ok&&P>0){
+  var given=0,sh={};ids.forEach(function(k){sh[k]=Math.floor(R*par[k]/P);given+=sh[k]});
+  var rem=R-given;for(var i=0;rem>0;i=(i+1)%ids.length,rem--)sh[ids[i]]++;
+  ids.forEach(function(k){alloc[k]=(alloc[k]||0)+sh[k]});
+ }
+ return {c:c,P:P,F:F,R:R,alloc:alloc,ok:ok};
+}
+function descr(s,f){
+ if(s.F&&s.P)return f(s.F)+" fixés, reste "+f(s.R)+" sur "+s.P+" part"+(s.P>1?"s":"")+" de "+f(Math.round(s.R/s.P));
+ if(s.F)return "Montants fixés : "+f(s.F);
+ if(s.P)return s.P+" part"+(s.P>1?"s":"")+" de "+f(Math.round(s.c/s.P));
+ return "Aucun foyer ne rembourse";
+}
+function repart(a,s,f){
+ var l=a.foyers.filter(function(x){return s.alloc[x.id]>0}).map(function(x){return x.name+" "+f(s.alloc[x.id])});
+ return l.length?"Répartition : "+l.join(" · "):"";
 }
 function calc(a){
  var r={};a.foyers.forEach(function(f){r[f.id]={paid:0,owed:0,bal:0}});
@@ -145,9 +175,10 @@ function transfers(r){
 }
 function usedPerson(a,id){
  var f=foyer(a,person(a,id).foyerId),inC=f&&f.couple&&f.couple.indexOf(id)>=0;
- return a.expenses.some(function(x){return x.payerId===id||(x.type==="person"&&x.benId===id)||(inC&&x.type==="couple"&&x.benId===f.id)});
+ return a.expenses.some(function(x){return x.payerId===id||(x.type==="person"&&x.benId===id)||(inC&&x.type==="couple"&&x.benId===f.id)||inSel(x,id)});
 }
-function usedFoyer(a,id){return a.expenses.some(function(x){return (x.parts[id]>0)||(x.type!=="person"&&x.benId===id)})}
+function inSel(x,id){return Object.keys(x.sel||{}).some(function(k){return (x.sel[k].m||[]).indexOf(id)>=0})}
+function usedFoyer(a,id){return a.expenses.some(function(x){return (x.parts[id]>0)||((x.fixed||{})[id]>0)||(x.type!=="person"&&x.benId===id)})}
 
 /* Écrans */
 function render(){
@@ -188,7 +219,7 @@ function depHTML(a){
  if(!a.expenses.length)h+='<p class="mut">Aucune dépense. Ajoutez le premier cadeau acheté.</p>';
  a.expenses.slice().reverse().forEach(function(x){
   var s=split(x),p=person(a,x.payerId);
-  h+='<div class="card cd nb" data-act="editExp" data-id="'+x.id+'" role="button" tabindex="0"><div class="row"><b class="td">'+esc(x.title)+"</b><b>"+money(s.c)+'</b></div><div class="mut">Pour : '+esc(benLabel(a,x))+" · Payé par : "+esc(p?p.name+" ("+fname(a,p.foyerId)+")":"(supprimé)")+'</div><div class="mut">'+(s.P?s.P+" part"+(s.P>1?"s":"")+" de "+money(Math.round(s.c/s.P)):"Aucun foyer ne rembourse")+"</div></div>";
+  h+='<div class="card cd nb" data-act="editExp" data-id="'+x.id+'" role="button" tabindex="0"><div class="row"><b class="td">'+esc(x.title)+"</b><b>"+money(s.c)+'</b></div><div class="mut">Pour : '+esc(benLabel(a,x))+" · Payé par : "+esc(p?p.name+" ("+fname(a,p.foyerId)+")":"(supprimé)")+'</div><div class="mut">'+descr(s,money)+'</div><div class="mut">'+esc(repart(a,s,money))+"</div></div>";
  });
  return h;
 }
@@ -246,19 +277,41 @@ function personModal(id){
 function readDraft(){
  if(!D||!$("x_t"))return;
  D.title=$("x_t").value;D.amount=$("x_a").value;D.payerId=$("x_p").value;D.benId=$("x_b").value;
- var a=acc();a.foyers.forEach(function(f){var e=$("x_f_"+f.id);if(e)D.parts[f.id]=parseInt(e.value,10)});
+ var a=acc();
+ a.foyers.forEach(function(f){
+  var sl={c:0,cf:0,m:[],mf:{}},ce=$("x_c_"+f.id);
+  if(ce){sl.c=parseInt(ce.value,10)||0;var ci=$("x_cf_"+f.id);sl.cf=ci?amountOf(ci.value):0}
+  var cb=document.querySelectorAll('input.xm[data-f="'+f.id+'"]');
+  for(var i=0;i<cb.length;i++)if(cb[i].checked){
+   sl.m.push(cb[i].value);
+   var mi=document.querySelector('input.xmf[data-p="'+cb[i].value+'"]'),v=mi?amountOf(mi.value):0;
+   if(v>0)sl.mf[cb[i].value]=v;
+  }
+  setSel(a,f,sl);
+ });
 }
-function resetParts(){var a=acc(),ex=exclFoyer(a,D);D.parts={};a.foyers.forEach(function(f){D.parts[f.id]=f.id===ex?0:1})}
+function others(a,f){return a.people.filter(function(p){return p.foyerId===f.id&&!(f.couple&&f.couple.indexOf(p.id)>=0)})}
+function nParts(a,f,s){var n=f.couple?(s.c===1?1:s.c===2?2:0):0;s.m.forEach(function(id){if(!(s.mf&&s.mf[id]>0))n++});return n}
+function fixOf(a,f,s){var t=0;if(f.couple&&s.c===3)t+=s.cf||0;s.m.forEach(function(id){if(s.mf&&s.mf[id]>0)t+=s.mf[id]});return Math.round(t*100)/100}
+function defSel(a,f,ex){
+ if(f.id===ex)return {c:0,cf:0,m:[],mf:{}};
+ if(f.couple)return {c:1,cf:0,m:[],mf:{}};
+ return {c:0,cf:0,m:others(a,f).map(function(p){return p.id}),mf:{}};
+}
+function setSel(a,f,sl){D.sel[f.id]=sl;D.parts[f.id]=nParts(a,f,sl);var t=fixOf(a,f,sl);if(t>0)D.fixed[f.id]=t;else delete D.fixed[f.id]}
+function resetParts(){var a=acc(),ex=exclFoyer(a,D);D.sel={};D.parts={};D.fixed={};a.foyers.forEach(function(f){setSel(a,f,defSel(a,f,ex))})}
 function openExp(id){
  var a=acc();
  if(!a.foyers.length||!a.people.length){toast("Ajoutez d'abord des foyers et des participants");return}
- if(id){var x=a.expenses.filter(function(e){return e.id===id})[0];D=JSON.parse(JSON.stringify(x));D.amount=String(x.amount).replace(".",",")}
- else{D={id:null,title:"",amount:"",type:"person",benId:"",payerId:"",parts:{}};resetParts()}
+ if(id){var x=a.expenses.filter(function(e){return e.id===id})[0];D=JSON.parse(JSON.stringify(x));D.amount=String(x.amount).replace(".",",");
+  if(!D.sel){D.sel={};a.foyers.forEach(function(f){var n=D.parts[f.id]||0;D.sel[f.id]=f.couple?{c:Math.min(n,2),m:[]}:{c:0,m:others(a,f).slice(0,n).map(function(p){return p.id})}})}}
+ else{D={id:null,title:"",amount:"",type:"person",benId:"",payerId:"",parts:{},fixed:{}};resetParts()}
+ Object.keys(D.sel).forEach(function(k){var q=D.sel[k];q.cf=q.cf||0;q.mf=q.mf||{}});D.fixed=D.fixed||{};
  expForm();
 }
 function amountOf(s){var n=parseFloat(String(s).replace(/\s/g,"").replace(",","."));return isFinite(n)?Math.round(n*100)/100:0}
 function expForm(){
- var a=acc(),h="<h2>"+(D.id?"Modifier la dépense":"Nouvelle dépense")+'</h2><label for="x_t">Intitulé (optionnel)</label><input id="x_t" value="'+esc(D.title)+'" maxlength="80" placeholder="Cadeau pour…">';
+ var a=acc(),h="<h2>"+(D.id?"Modifier la dépense":"Nouvelle dépense")+'</h2><label for="x_t">Intitulé (optionnel)</label><input id="x_t" value="'+esc(D.title)+'" maxlength="80">';
  h+='<label>Cadeau pour</label><div class="seg" role="group" aria-label="Type de bénéficiaire">';
  [["person","Individu"],["couple","Couple"],["foyer","Foyer"]].forEach(function(t){h+='<button class="btn'+(D.type===t[0]?" on":"")+'" data-act="xtype" data-v="'+t[0]+'" aria-pressed="'+(D.type===t[0])+'">'+t[1]+"</button>"});
  h+='</div><label for="x_b">Bénéficiaire</label><select id="x_b"><option value="">Choisir…</option>';
@@ -266,10 +319,20 @@ function expForm(){
  else a.foyers.filter(function(f){return D.type==="foyer"||f.couple}).forEach(function(f){h+='<option value="'+f.id+'"'+(D.benId===f.id?" selected":"")+">"+esc(f.name)+(D.type==="couple"?" : "+esc(coupleNames(a,f)):"")+"</option>"});
  h+='</select><label for="x_a">Montant (€)</label><input id="x_a" inputmode="decimal" value="'+esc(D.amount)+'" placeholder="0,00">';
  h+='<label for="x_p">Payé par</label><select id="x_p"><option value="">Choisir…</option>'+a.people.map(function(p){return '<option value="'+p.id+'"'+(D.payerId===p.id?" selected":"")+">"+esc(p.name)+" ("+esc(fname(a,p.foyerId))+")</option>"}).join("")+"</select>";
- h+='<label>Foyers qui remboursent</label><div>';
+ h+='<label>Qui rembourse, foyer par foyer</label><p class="mut" style="margin:0 0 4px">Par défaut, chaque part est égale. Pour une participation libre, saisissez un montant : il est déduit du total et le reste est partagé entre les parts.</p><div>';
  a.foyers.forEach(function(f){
-  var v=D.parts[f.id]||0;
-  h+='<div class="pr"><span>'+esc(f.name)+'</span><select id="x_f_'+f.id+'" class="xp" aria-label="Part de '+esc(f.name)+'"><option value="0"'+(v===0?" selected":"")+'>Ne rembourse pas</option><option value="1"'+(v===1?" selected":"")+">1 part"+(f.couple?" (couple)":"")+"</option>"+(f.couple?'<option value="2"'+(v===2?" selected":"")+">2 parts (individus)</option>":"")+"</select></div>";
+  var sl=D.sel[f.id]||{c:0,cf:0,m:[],mf:{}},o=others(a,f);
+  h+='<div class="pb"><div class="row"><b>'+esc(f.name)+'</b><span class="mut" id="x_n_'+f.id+'"></span></div>';
+  if(f.couple)h+='<label for="x_c_'+f.id+'">Couple : '+esc(coupleNames(a,f))+'</label><select id="x_c_'+f.id+'" class="xp"><option value="0"'+(sl.c===0?" selected":"")+'>Ne participe pas</option><option value="1"'+(sl.c===1?" selected":"")+'>En tant que couple (1 part)</option><option value="2"'+(sl.c===2?" selected":"")+'>En tant qu\'individus (2 parts)</option><option value="3"'+(sl.c===3?" selected":"")+'>Montant fixé</option></select><input id="x_cf_'+f.id+'" class="xf" inputmode="decimal" placeholder="Montant du couple (€)" aria-label="Montant fixé du couple '+esc(f.name)+'" value="'+(sl.cf?String(sl.cf).replace(".",","):"")+'" style="margin-top:6px"'+(sl.c===3?"":" hidden")+'>';
+  if(o.length){
+   h+='<span class="mut" style="display:block;margin-top:8px">'+(f.couple?"Participent aussi :":"Participants :")+' une part, ou un montant fixé</span><div class="mem">';
+   o.forEach(function(p){
+    var on=sl.m.indexOf(p.id)>=0,mv=sl.mf&&sl.mf[p.id]>0;
+    h+='<div class="mc"><label><input type="checkbox" class="xm" data-f="'+f.id+'" value="'+p.id+'"'+(on?" checked":"")+">"+esc(p.name)+'</label><input class="xf xmf" data-p="'+p.id+'" inputmode="decimal" placeholder="1 part" aria-label="Montant fixé pour '+esc(p.name)+' (vide : une part)" value="'+(mv?String(sl.mf[p.id]).replace(".",","):"")+'"'+(on?"":" hidden")+"></div>";
+   });
+   h+="</div>";
+  }
+  h+="</div>";
  });
  h+='</div><div class="sum" id="x_sum" aria-live="polite" aria-atomic="true"></div><div class="err" id="m_err" aria-live="polite"></div>';
  h+=acts('<button class="btn d" data-act="saveExp">Enregistrer</button>',D.id?'<button class="btn danger" data-act="delExp">Supprimer</button>':"");
@@ -277,12 +340,19 @@ function expForm(){
 }
 function updateSum(){
  if(!$("x_sum"))return;readDraft();
- var a=acc(),c=Math.round(amountOf(D.amount)*100),P=0;
- Object.keys(D.parts).forEach(function(k){if(D.parts[k]>0)P+=D.parts[k]});
- var t=P?P+" part"+(P>1?"s":"")+(c?" de "+money(Math.round(c/P)):""):"Aucun foyer ne rembourse";
- var p=person(a,D.payerId);
- if(p&&c&&P){var owed=Math.round(c*(D.parts[p.foyerId]||0)/P);t+=". "+fname(a,p.foyerId)+" a payé "+money(c)+(owed?" et garde "+money(owed)+" à sa charge":"")+"."}
- $("x_sum").textContent=t;
+ var a=acc(),amt=amountOf(D.amount),sp=split({amount:amt,parts:D.parts,fixed:D.fixed}),t;
+ if(!(amt>0))t="Saisissez le montant pour voir la répartition.";
+ else if(sp.R<0)t="Les montants fixés ("+money(sp.F)+") dépassent le total.";
+ else if(!sp.P&&sp.R>0)t="Il reste "+money(sp.R)+" à répartir : ajoutez au moins une part ou ajustez un montant.";
+ else t=sp.P||sp.F?descr(sp,money)+".":"Aucun foyer ne rembourse.";
+ var rp=amt>0&&sp.ok?repart(a,sp,money):"",p=person(a,D.payerId),ph="";
+ if(p&&amt>0&&sp.ok){var ow=sp.alloc[p.foyerId]||0;ph=fname(a,p.foyerId)+" a payé "+money(sp.c)+(ow?" et garde "+money(ow)+" à sa charge":"")+"."}
+ a.foyers.forEach(function(f){
+  var e=$("x_n_"+f.id),n=D.parts[f.id]||0,fx=D.fixed[f.id]||0,l=[];
+  if(n)l.push(n+" part"+(n>1?"s":""));if(fx)l.push(money(Math.round(fx*100))+" fixés");
+  if(e)e.textContent=l.length?l.join(" + "):"Ne participe pas";
+ });
+ $("x_sum").innerHTML=[t,rp,ph].filter(Boolean).map(esc).join("<br>");
 }
 function menuModal(){
  modal('<h2>'+esc(acc().name)+'</h2><button class="btn full" data-act="share">Partager (lien)</button><button class="btn full" data-act="export">Exporter (fichier)</button><button class="btn full" data-act="rename">Renommer</button><button class="btn danger full" data-act="delAcc">Supprimer le compte</button><button class="btn full" data-act="close">Fermer</button>');
@@ -291,6 +361,73 @@ function enc(o){return encodeURIComponent(btoa(unescape(encodeURIComponent(JSON.
 function dec(s){return JSON.parse(decodeURIComponent(escape(atob(decodeURIComponent(s)))))}
 function validAcc(o){return o&&Array.isArray(o.foyers)&&Array.isArray(o.people)&&Array.isArray(o.expenses)}
 function adopt(o){var a={id:uid(),name:String(o.name||"Compte importé"),foyers:o.foyers,people:o.people,expenses:o.expenses};a.expenses.forEach(function(x){x.parts=x.parts||{};x.amount=Number(x.amount)||0});S.accounts.push(a);save();S.cur=a.id;S.tab="foyers";closeModal();render()}
+
+
+/* Partage */
+function shareModal(){
+ loadJsPdf(function(){},function(){});
+ modal('<h2>Partager le compte</h2><p class="mut" style="margin-top:0">Deux formats, à choisir selon ce que vous voulez faire.</p>'
+ +'<div class="opt" style="border-color:var(--s-b)"><b class="ts">Option 1 : rapport PDF</b><p>Un document à lire : remboursements, soldes et liste des dépenses, figé à la date du jour. Vous l\'envoyez par e-mail, WhatsApp ou une autre messagerie. Le destinataire n\'a pas besoin de l\'application.</p><button class="btn s full" data-act="sharePdf">Envoyer le rapport PDF</button></div>'
+ +'<div class="opt" style="border-color:var(--d-b)"><b class="td">Option 2 : lien vers l\'application</b><p>Le destinataire ouvre l\'application avec une copie du compte telle qu\'elle est à cet instant. Ensuite, chacun travaille sur sa propre copie : les modifications faites après l\'envoi ne circulent pas.</p><button class="btn d full" data-act="shareLink">Envoyer ou copier le lien</button></div>'
+ +'<button class="btn full" data-act="close">Fermer</button>');
+}
+function shareLink(){
+ var a=acc(),link=location.href.split("#")[0]+"#import="+enc(a);
+ if(navigator.share){navigator.share({title:"BZH Counts : "+a.name,text:"Compte « "+a.name+" » (copie à ce jour)",url:link}).catch(function(e){if(!e||e.name!=="AbortError")showLink(link)});return}
+ showLink(link);
+}
+function showLink(link){
+ modal('<h2>Lien vers l\'application</h2><p class="mut" style="margin-top:0">Copie du compte à l\'instant T. Les modifications faites ensuite ne se synchronisent pas.</p><label for="sh">Lien</label><textarea id="sh" rows="4" readonly>'+esc(link)+'</textarea>'+acts('<button class="btn d" data-act="copy">Copier le lien</button>'));
+}
+function loadJsPdf(ok,ko){
+ if(window.jspdf)return ok();
+ var s=document.createElement("script");s.src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js";s.onload=ok;s.onerror=ko;document.head.appendChild(s);
+}
+function slug(n){return n.normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[^\w\-]+/g,"_")}
+function pm(c){return money(c).replace(/[\u202f\u00a0]/g," ")}
+function buildPdf(a){
+ var doc=new window.jspdf.jsPDF({unit:"mm",format:"a4"}),m=15,R=195,y=m;
+ function room(h){if(y+h>282){doc.addPage();y=m}}
+ function title(t){room(14);y+=4;doc.setFont("helvetica","bold");doc.setFontSize(13);doc.setTextColor(15,110,86);doc.text(t,m,y);y+=2;doc.setDrawColor(15,110,86);doc.line(m,y,R,y);y+=6;doc.setTextColor(30,30,30)}
+ function line(l,r,bold){room(7);doc.setFont("helvetica",bold?"bold":"normal");doc.setFontSize(11);var w=doc.splitTextToSize(String(l),r?R-m-40:R-m);doc.text(w,m,y);if(r)doc.text(String(r),R,y,{align:"right"});y+=6*w.length}
+ function note(t){doc.setFont("helvetica","normal");doc.setFontSize(9.5);doc.setTextColor(95,94,90);var w=doc.splitTextToSize(String(t),R-m);room(5*w.length);doc.text(w,m,y);y+=5*w.length;doc.setTextColor(30,30,30)}
+ var r=calc(a),tr=transfers(r),d=new Date().toLocaleDateString("fr-FR");
+ doc.setFont("helvetica","bold");doc.setFontSize(18);doc.text("BZH Counts : "+a.name,m,y);y+=7;
+ note("Rapport du "+d+". Montants en euros, arrondis au centime. Situation à cette date.");
+ title("Remboursements à effectuer");
+ if(!tr.length)line(a.expenses.length?"Les comptes sont équilibrés.":"Aucune dépense enregistrée.");
+ tr.forEach(function(t){line(fname(a,t.from)+" doit à "+fname(a,t.to),pm(t.c),true)});
+ title("Soldes par foyer");
+ room(8);doc.setFont("helvetica","bold");doc.setFontSize(10);doc.text("Foyer",m,y);doc.text("A payé",R-70,y,{align:"right"});doc.text("Sa part",R-35,y,{align:"right"});doc.text("Solde",R,y,{align:"right"});y+=6;
+ a.foyers.forEach(function(f){var x=r[f.id];room(7);doc.setFont("helvetica","normal");doc.setFontSize(11);doc.text(f.name,m,y);doc.text(pm(x.paid),R-70,y,{align:"right"});doc.text(pm(x.owed),R-35,y,{align:"right"});doc.text((x.bal>0?"+":"")+pm(x.bal),R,y,{align:"right"});y+=6});
+ note("Solde positif : le foyer doit recevoir. Solde négatif : le foyer doit payer.");
+ title("Dépenses ("+a.expenses.length+")");
+ a.expenses.forEach(function(x){
+  var sp=split(x),p=person(a,x.payerId);
+  line(x.title,pm(sp.c),true);
+  note("Pour : "+benLabel(a,x)+". Payé par : "+(p?p.name+" ("+fname(a,p.foyerId)+")":"(supprimé)")+". "+descr(sp,pm)+". "+repart(a,sp,pm)+".");
+  y+=1;
+ });
+ if(!a.expenses.length)line("Aucune dépense.");
+ title("Foyers et participants");
+ a.foyers.forEach(function(f){
+  var ps=a.people.filter(function(p){return p.foyerId===f.id}).map(function(p){return p.name+(f.couple&&f.couple.indexOf(p.id)>=0?" (couple)":"")});
+  line(f.name+" : "+ps.join(", "));
+ });
+ return doc;
+}
+function sharePdf(){
+ var a=acc();
+ toast("Préparation du PDF…");
+ loadJsPdf(function(){
+  try{
+   var doc=buildPdf(a),name=("BZH_Counts_"+slug(a.name)+".pdf"),file=new File([doc.output("blob")],name,{type:"application/pdf"});
+   function dl(){var u=URL.createObjectURL(file),l=document.createElement("a");l.href=u;l.download=name;document.body.appendChild(l);l.click();l.remove();setTimeout(function(){URL.revokeObjectURL(u)},1500);toast("PDF téléchargé : joignez-le à un e-mail ou à WhatsApp")}
+   if(navigator.canShare&&navigator.canShare({files:[file]}))navigator.share({files:[file],title:"BZH Counts : "+a.name,text:"Récapitulatif des comptes"}).catch(function(e){if(!e||e.name!=="AbortError")dl()});
+   else dl();
+  }catch(e){toast("Création du PDF impossible")}
+ },function(){toast("PDF indisponible : connexion nécessaire")});
+}
 
 /* Actions */
 function act(n,d){
@@ -309,14 +446,13 @@ function act(n,d){
  case "saveRename":v=$("r_n").value.trim();if(!v){$("m_err").textContent="Le nom est obligatoire.";return}a.name=v;save();closeModal();render();break;
  case "delAcc":modal("<h2>Supprimer ce compte ?</h2><p>Le compte « "+esc(a.name)+" » et toutes ses dépenses seront supprimés de cet appareil. Pensez à l'exporter avant.</p>"+acts('<button class="btn danger" data-act="delAccOk">Supprimer</button>'));break;
  case "delAccOk":S.accounts=S.accounts.filter(function(x){return x.id!==S.cur});S.cur=null;save();closeModal();render();break;
- case "share":
-  var link=location.href.split("#")[0]+"#import="+enc(a);
-  modal("<h2>Partager ce compte</h2><p class=\"mut\">Ce lien contient une copie du compte à l'instant T. Celui qui l'ouvre obtient sa propre copie : les modifications ne se synchronisent pas entre téléphones.</p><label for=\"sh\">Lien</label><textarea id=\"sh\" rows=\"4\" readonly>"+esc(link)+"</textarea>"+acts('<button class="btn d" data-act="copy">Copier le lien</button>'));
-  break;
+ case "share":shareModal();break;
+ case "shareLink":shareLink();break;
+ case "sharePdf":sharePdf();break;
  case "copy":try{navigator.clipboard.writeText($("sh").value).then(function(){toast("Lien copié")},function(){$("sh").select();toast("Sélectionnez et copiez le lien")})}catch(e){$("sh").select();toast("Sélectionnez et copiez le lien")}break;
  case "export":
   var b=new Blob([JSON.stringify(a,null,1)],{type:"application/json"}),u=URL.createObjectURL(b),l=document.createElement("a");
-  l.href=u;l.download=(a.name.replace(/[^\w\-]+/g,"_")||"compte")+".json";document.body.appendChild(l);l.click();l.remove();setTimeout(function(){URL.revokeObjectURL(u)},1000);closeModal();toast("Fichier exporté");break;
+  l.href=u;l.download=(slug(a.name)||"compte")+".json";document.body.appendChild(l);l.click();l.remove();setTimeout(function(){URL.revokeObjectURL(u)},1000);closeModal();toast("Fichier exporté");break;
  case "addFoyer":foyerModal(null);break;
  case "editFoyer":foyerModal(d.id);break;
  case "saveFoyer":
@@ -329,7 +465,7 @@ function act(n,d){
  case "delFoyer":
   if(a.people.some(function(p){return p.foyerId===d.id})){$("m_err").textContent="Ce foyer contient encore des personnes. Déplacez-les ou supprimez-les d'abord.";return}
   if(usedFoyer(a,d.id)){$("m_err").textContent="Ce foyer est utilisé dans des dépenses. Modifiez-les d'abord.";return}
-  a.foyers=a.foyers.filter(function(x){return x.id!==d.id});a.expenses.forEach(function(x){delete x.parts[d.id]});save();closeModal();render();break;
+  a.foyers=a.foyers.filter(function(x){return x.id!==d.id});a.expenses.forEach(function(x){delete x.parts[d.id];if(x.fixed)delete x.fixed[d.id];if(x.sel)delete x.sel[d.id]});save();closeModal();render();break;
  case "addPerson":personModal(null);break;
  case "editPerson":personModal(d.id);break;
  case "savePerson":
@@ -342,7 +478,7 @@ function act(n,d){
     if(old&&old.couple&&old.couple.indexOf(p.id)>=0){
      if(a.expenses.some(function(x){return x.type==="couple"&&x.benId===old.id})){$("m_err").textContent="Cette personne fait partie d'un couple utilisé dans des dépenses.";return}
      old.couple=null}
-    if(a.expenses.some(function(x){return x.payerId===p.id})){$("m_err").textContent="Cette personne a payé des dépenses : elle ne peut pas changer de foyer.";return}
+    if(a.expenses.some(function(x){return x.payerId===p.id||inSel(x,p.id)})){$("m_err").textContent="Cette personne apparaît dans des dépenses : elle ne peut pas changer de foyer.";return}
     p.foyerId=nf}
    p.name=v}
   save();closeModal();render();break;
@@ -354,12 +490,14 @@ function act(n,d){
  case "editExp":openExp(d.id);break;
  case "xtype":readDraft();D.type=d.v;D.benId="";resetParts();expForm();break;
  case "saveExp":
-  readDraft();var amt=amountOf(D.amount),P=0;Object.keys(D.parts).forEach(function(k){if(D.parts[k]>0)P+=D.parts[k]});
+  readDraft();var amt=amountOf(D.amount),sp=split({amount:amt,parts:D.parts,fixed:D.fixed});
   if(!D.benId){$("m_err").textContent="Choisissez le bénéficiaire.";return}
   if(!(amt>0)){$("m_err").textContent="Saisissez un montant supérieur à 0.";return}
   if(!D.payerId){$("m_err").textContent="Indiquez qui a payé.";return}
-  if(!P){$("m_err").textContent="Au moins un foyer doit rembourser.";return}
-  var ex={id:D.id||uid(),title:D.title.trim(),amount:amt,type:D.type,benId:D.benId,payerId:D.payerId,parts:D.parts};
+  if(sp.R<0){$("m_err").textContent="Les montants fixés dépassent le total de la dépense.";return}
+  if(!sp.P&&sp.R>0){$("m_err").textContent="Il reste "+money(sp.R)+" à répartir : ajoutez au moins une part ou ajustez un montant.";return}
+  if(!sp.P&&!sp.F){$("m_err").textContent="Au moins un foyer doit rembourser.";return}
+  var ex={id:D.id||uid(),title:D.title.trim(),amount:amt,type:D.type,benId:D.benId,payerId:D.payerId,parts:D.parts,fixed:D.fixed,sel:D.sel};
   if(!ex.title)ex.title="Cadeau pour "+benLabel(a,ex);
   if(D.id)a.expenses=a.expenses.map(function(x){return x.id===D.id?ex:x});else a.expenses.push(ex);
   save();closeModal();S.tab="dep";render();break;
@@ -379,12 +517,14 @@ document.addEventListener("keydown",function(e){
 document.addEventListener("change",function(e){
  var t=e.target;
  if(t.id==="x_b"&&D){readDraft();D.benId=t.value;resetParts();expForm();return}
- if(t.id==="x_p"||t.classList.contains("xp"))updateSum();
+ if(t.id&&t.id.indexOf("x_c_")===0){var ci=$("x_cf_"+t.id.slice(4));if(ci)ci.hidden=t.value!=="3"}
+ if(t.classList.contains("xm")){var mi=document.querySelector('input.xmf[data-p="'+t.value+'"]');if(mi)mi.hidden=!t.checked}
+ if(t.id==="x_p"||t.classList.contains("xp")||t.classList.contains("xm")||t.classList.contains("xf"))updateSum();
  if(t.id==="imp"&&t.files[0]){
   var r=new FileReader();r.onload=function(){try{var o=JSON.parse(r.result);if(!validAcc(o))throw 0;adopt(o);toast("Compte importé")}catch(x){toast("Fichier non reconnu")}t.value=""};r.readAsText(t.files[0]);
  }
 });
-document.addEventListener("input",function(e){if(e.target.id==="x_a")updateSum()});
+document.addEventListener("input",function(e){if(e.target.id==="x_a"||e.target.classList.contains("xf"))updateSum()});
 
 load();
 if(location.hash.indexOf("#import=")===0){
