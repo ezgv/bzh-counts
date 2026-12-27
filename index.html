@@ -65,6 +65,13 @@ input.xf{font-size:13px}
 .mc input.xf{width:92px;min-height:32px;padding:4px 8px}
 .opt{border:1px solid;border-radius:12px;padding:12px;margin:0 0 10px}
 .opt p{margin:4px 0 10px;font-size:13px;color:var(--tx2)}
+.ck{border-color:var(--tx)}.tk{color:var(--tx)}
+.btn.k{background:var(--tx);color:var(--bg);border-color:var(--tx)}
+.flag{background:#fff;border:1px solid var(--tx);border-radius:12px;padding:8px;margin:0 0 14px}
+.flag img{display:block;width:100%;height:auto}
+.gl{display:flex;justify-content:space-between;gap:8px;padding:5px 0 5px 12px;font-size:13px;cursor:pointer}
+.tr{padding:10px 0;border-top:1px solid var(--line)}
+.tr .sub{font-size:13px;padding:6px 0 0 10px}
 .err{min-height:20px;color:var(--neg);font-size:13px;margin-top:8px}
 table{width:100%;border-collapse:collapse;font-size:14px}
 th{font-weight:500;color:var(--tx2);font-size:12px;text-align:right;padding:4px 0}
@@ -100,7 +107,7 @@ var TEMPLATE=[
  {foyer:"Tom",people:["Tom"],couple:false}
 ];
 var KEY="bzhcounts.v1";
-var S={accounts:[],cur:null,tab:"foyers"};
+var S={accounts:[],cur:null,tab:"dep",view:"list"};
 var D=null,pendingImport=null;
 
 function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
@@ -118,7 +125,7 @@ function fname(a,id){var f=foyer(a,id);return f?f.name:"(supprimé)"}
 function coupleNames(a,f){return f&&f.couple?f.couple.map(function(i){return pname(a,i)}).join(" et "):""}
 
 function makeAccount(name,useTemplate){
- var a={id:uid(),name:name,foyers:[],people:[],expenses:[]};
+ var a={id:uid(),name:name,foyers:[],people:[],expenses:[],payments:[]};
  if(useTemplate)TEMPLATE.forEach(function(t){
   var f={id:uid(),name:t.foyer,couple:null};a.foyers.push(f);
   var ids=t.people.map(function(n){var p={id:uid(),name:n,foyerId:f.id};a.people.push(p);return p.id});
@@ -156,14 +163,67 @@ function repart(a,s,f){
  return l.length?"Répartition : "+l.join(" · "):"";
 }
 function calc(a){
- var r={};a.foyers.forEach(function(f){r[f.id]={paid:0,owed:0,bal:0}});
+ var r={};a.foyers.forEach(function(f){r[f.id]={paid:0,owed:0,pay:0,bal:0}});
  a.expenses.forEach(function(x){
   var s=split(x),p=person(a,x.payerId);
   if(p&&r[p.foyerId])r[p.foyerId].paid+=s.c;
   Object.keys(s.alloc).forEach(function(k){if(r[k])r[k].owed+=s.alloc[k]});
  });
- Object.keys(r).forEach(function(k){r[k].bal=r[k].paid-r[k].owed});
+ (a.payments||[]).forEach(function(q){var c=Math.round(q.amount*100);if(r[q.from])r[q.from].pay+=c;if(r[q.to])r[q.to].pay-=c});
+ Object.keys(r).forEach(function(k){r[k].bal=r[k].paid-r[k].owed+r[k].pay});
  return r;
+}
+function others2(a,f){return a.people.filter(function(p){return p.foyerId===f.id&&!(f.couple&&f.couple.indexOf(p.id)>=0)})}
+function groups(a,f){
+ var g=[];
+ if(f.couple)g.push({key:"couple",label:"le couple ("+coupleNames(a,f)+")"});
+ others2(a,f).forEach(function(p){g.push({key:"p:"+p.id,label:p.name})});
+ return g;
+}
+function gkeyOf(a,p){var f=foyer(a,p.foyerId);return f&&f.couple&&f.couple.indexOf(p.id)>=0?"couple":"p:"+p.id}
+function groupOwed(a,x,s){
+ var out={};
+ a.foyers.forEach(function(f){
+  var A=s.alloc[f.id]||0;if(!A)return;
+  var sl=x.sel&&x.sel[f.id],o={};out[f.id]=o;
+  if(!sl){o["*"]=A;return}
+  var u=[];
+  if(f.couple){
+   if(sl.c===1)u.push({g:"couple"});
+   else if(sl.c===2){u.push({g:"couple"});u.push({g:"couple"})}
+   else if(sl.c===3)u.push({g:"couple",fx:Math.round((sl.cf||0)*100)});
+  }
+  (sl.m||[]).forEach(function(id){u.push({g:"p:"+id,fx:(sl.mf&&sl.mf[id]>0)?Math.round(sl.mf[id]*100):null})});
+  var fx=0,np=0;u.forEach(function(q){if(q.fx!=null)fx+=q.fx;else np++});
+  var rest=A-fx,base=np?Math.floor(rest/np):0,rem=np?rest-base*np:0;
+  u.forEach(function(q){var c=q.fx!=null?q.fx:base+(rem>0?(rem--,1):0);o[q.g]=(o[q.g]||0)+c});
+ });
+ return out;
+}
+function groupBal(a){
+ var gb={};a.foyers.forEach(function(f){gb[f.id]={};groups(a,f).forEach(function(g){gb[f.id][g.key]=0})});
+ function add(fid,k,c){var m=gb[fid];if(!m)return;if(m[k]==null){k=Object.keys(m)[0]}if(k==null)return;m[k]+=c}
+ a.expenses.forEach(function(x){
+  var s=split(x),p=person(a,x.payerId);
+  if(p)add(p.foyerId,gkeyOf(a,p),s.c);
+  var go=groupOwed(a,x,s);
+  Object.keys(go).forEach(function(fid){Object.keys(go[fid]).forEach(function(k){add(fid,k,-go[fid][k])})});
+ });
+ (a.payments||[]).forEach(function(q){if(q.g)add(q.from,q.g,Math.round(q.amount*100))});
+ return gb;
+}
+function shareGroups(a,gb,fid,T,sign){
+ var f=foyer(a,fid),gs=f?groups(a,f):[];if(gs.length<2)return [];
+ var w=gs.map(function(g){return Math.max(0,sign*((gb[fid]||{})[g.key]||0))}),N=w.reduce(function(t,v){return t+v},0);
+ if(!N)return [];
+ var out=[],given=0;
+ gs.forEach(function(g,i){var c=Math.floor(T*w[i]/N);given+=c;out.push({key:g.key,label:g.label,c:c,w:w[i]})});
+ var rem=T-given;for(var i=0;rem>0;i=(i+1)%out.length){if(out[i].w>0){out[i].c++;rem--}}
+ return out.filter(function(o){return o.c>0});
+}
+function transferList(a){
+ var r=calc(a),gb=groupBal(a);
+ return transfers(r).map(function(t){return {from:t.from,to:t.to,c:t.c,debt:shareGroups(a,gb,t.from,t.c,-1),cred:shareGroups(a,gb,t.to,t.c,1)}});
 }
 function transfers(r){
  var cr=[],de=[];
@@ -178,27 +238,28 @@ function usedPerson(a,id){
  return a.expenses.some(function(x){return x.payerId===id||(x.type==="person"&&x.benId===id)||(inC&&x.type==="couple"&&x.benId===f.id)||inSel(x,id)});
 }
 function inSel(x,id){return Object.keys(x.sel||{}).some(function(k){return (x.sel[k].m||[]).indexOf(id)>=0})}
-function usedFoyer(a,id){return a.expenses.some(function(x){return (x.parts[id]>0)||((x.fixed||{})[id]>0)||(x.type!=="person"&&x.benId===id)})}
+function usedFoyer(a,id){return (a.payments||[]).some(function(q){return q.from===id||q.to===id})||a.expenses.some(function(x){return (x.parts[id]>0)||((x.fixed||{})[id]>0)||(x.type!=="person"&&x.benId===id)})}
 
 /* Écrans */
 function render(){
  var app=$("app");
  var a=acc();
  if(!a){S.cur=null;app.innerHTML=homeHTML();return}
- var h='<div class="top"><button class="btn sm" data-act="home" aria-label="Retour aux comptes">←</button><h1>'+esc(a.name)+'</h1><button class="btn sm" data-act="menu" aria-label="Menu du compte">⋯</button></div>';
+ var h='<div class="top"><button class="btn sm" data-act="home" aria-label="Retour aux comptes">←</button><h1>Comptes : '+esc(a.name)+'</h1><button class="btn sm" data-act="menu" aria-label="Menu du compte">⋯</button></div>';
  h+=S.tab==="foyers"?foyersHTML(a):S.tab==="dep"?depHTML(a):soldesHTML(a);
  function t(k,l,c){return '<button class="nav '+c+(S.tab===k?" on":"")+'" data-act="tab" data-v="'+k+'" aria-current="'+(S.tab===k?"page":"false")+'">'+l+"</button>"}
- h+='<nav class="navbar">'+t("foyers","Foyers","p")+t("dep","Dépenses","d")+t("soldes","Soldes","s")+"</nav>";
+ h+='<nav class="navbar">'+t("dep","Dépenses","d")+t("soldes","Soldes","s")+t("foyers","Foyers","p")+"</nav>";
  app.innerHTML=h;
 }
 function homeHTML(){
- var h='<h1 style="margin-bottom:4px">BZH Counts</h1><p class="mut" style="margin:0 0 14px">Comptes partagés entre foyers : cadeaux, repas, voyages.</p>';
+ var h='<h1 style="margin-bottom:4px">BZH Counts</h1><p class="mut" style="margin:0 0 12px">Comptes partagés entre foyers : cadeaux, repas, voyages.</p>';
+ h+='<div class="flag"><img src="drapeau.png" alt="Drapeau breton dont certaines hermines sont remplacées par des euros"></div>';
  if(!S.accounts.length)h+='<div class="card mut">Aucun compte pour le moment.</div>';
  S.accounts.forEach(function(a){
-  var t=a.expenses.reduce(function(s,x){return s+Math.round(x.amount*100)},0);
-  h+='<div class="card cd nb" data-act="open" data-id="'+a.id+'" role="button" tabindex="0"><b class="td">'+esc(a.name)+'</b><div class="mut">'+a.foyers.length+" foyers, "+a.people.length+" personnes, "+a.expenses.length+" dépenses, "+money(t)+"</div></div>";
+  var t=a.expenses.reduce(function(q,x){return q+Math.round(x.amount*100)},0);
+  h+='<div class="card ck nb" data-act="open" data-id="'+a.id+'" role="button" tabindex="0"><b class="tk">'+esc(a.name)+'</b><div class="mut">'+a.foyers.length+" foyers, "+a.people.length+" personnes, "+a.expenses.length+" dépenses, "+money(t)+"</div></div>";
  });
- h+='<button class="btn d full" data-act="newacc">+ Nouveau compte</button><button class="btn full" data-act="impfile">Importer un compte (fichier)</button>';
+ h+='<button class="btn k full" data-act="newacc">+ Nouveau compte</button><button class="btn full" data-act="impfile">Importer un compte (fichier)</button>';
  return h;
 }
 function foyersHTML(a){
@@ -213,36 +274,80 @@ function foyersHTML(a){
  h+='<div class="seg"><button class="btn p" data-act="addFoyer">+ Foyer</button><button class="btn p" data-act="addPerson">+ Participant</button></div>';
  return h;
 }
+function giftsFor(a,pid){
+ var p=person(a,pid),f=foyer(a,p.foyerId),out=[];
+ a.expenses.forEach(function(x){
+  if(x.type==="person"&&x.benId===pid)out.push({x:x,t:""});
+  else if(x.type==="couple"&&f&&x.benId===f.id&&f.couple&&f.couple.indexOf(pid)>=0)out.push({x:x,t:" (cadeau au couple)"});
+ });
+ return out;
+}
+function giftLine(a,x,t){
+ var p=person(a,x.payerId);
+ return '<div class="gl" data-act="editExp" data-id="'+x.id+'" role="button" tabindex="0"><span>'+esc(x.title)+esc(t||"")+' <span class="mut">· payé par '+esc(p?p.name:"(supprimé)")+"</span></span><b>"+money(Math.round(x.amount*100))+"</b></div>";
+}
+function persHTML(a){
+ var h="";
+ a.foyers.forEach(function(f){
+  var fg=a.expenses.filter(function(x){return x.type==="foyer"&&x.benId===f.id});
+  h+='<div class="card cd"><b class="td">'+esc(f.name)+"</b>";
+  if(fg.length){h+='<div class="mut" style="margin-top:6px">Cadeaux pour tout le foyer</div>';fg.forEach(function(x){h+=giftLine(a,x,"")})}
+  a.people.filter(function(q){return q.foyerId===f.id}).forEach(function(q){
+   var g=giftsFor(a,q.id),tot=g.reduce(function(t,o){return t+Math.round(o.x.amount*100)},0);
+   h+='<div class="pr"><b>'+esc(q.name)+'</b><span class="mut">'+(g.length?g.length+" cadeau"+(g.length>1?"x":"")+" · "+money(tot):"Aucun cadeau")+"</span></div>";
+   g.forEach(function(o){h+=giftLine(a,o.x,o.t)});
+  });
+  h+="</div>";
+ });
+ return h;
+}
 function depHTML(a){
- var h='<div class="sec d"><b>Dépenses</b><span>'+money(a.expenses.reduce(function(s,x){return s+Math.round(x.amount*100)},0))+"</span></div>";
+ var h='<div class="sec d"><b>Dépenses</b><span>'+money(a.expenses.reduce(function(t,x){return t+Math.round(x.amount*100)},0))+"</span></div>";
  h+='<button class="btn d full" data-act="addExp">+ Nouvelle dépense</button>';
+ h+='<div class="seg" role="group" aria-label="Affichage" style="margin:0 0 10px"><button class="btn'+(S.view==="list"?" on":"")+'" data-act="view" data-v="list" aria-pressed="'+(S.view==="list")+'">Par dépense</button><button class="btn'+(S.view==="pers"?" on":"")+'" data-act="view" data-v="pers" aria-pressed="'+(S.view==="pers")+'">Cadeaux par personne</button></div>';
  if(!a.expenses.length)h+='<p class="mut">Aucune dépense. Ajoutez le premier cadeau acheté.</p>';
+ if(S.view==="pers")return h+persHTML(a);
  a.expenses.slice().reverse().forEach(function(x){
   var s=split(x),p=person(a,x.payerId);
   h+='<div class="card cd nb" data-act="editExp" data-id="'+x.id+'" role="button" tabindex="0"><div class="row"><b class="td">'+esc(x.title)+"</b><b>"+money(s.c)+'</b></div><div class="mut">Pour : '+esc(benLabel(a,x))+" · Payé par : "+esc(p?p.name+" ("+fname(a,p.foyerId)+")":"(supprimé)")+'</div><div class="mut">'+descr(s,money)+'</div><div class="mut">'+esc(repart(a,s,money))+"</div></div>";
  });
  return h;
 }
+function dfr(d){var t=new Date(d+"T00:00:00");return isNaN(t)?d:t.toLocaleDateString("fr-FR")}
 function soldesHTML(a){
- var r=calc(a),h='<div class="sec s"><b>Soldes</b><span>'+a.expenses.length+" dépense"+(a.expenses.length>1?"s":"")+"</span></div>";
- h+='<div class="card cs"><b class="ts">Par foyer</b><table><tr><th>Foyer</th><th>A payé</th><th>Sa part</th><th>Solde</th></tr>';
+ var r=calc(a),pays=a.payments||[],h='<div class="sec s"><b>Soldes</b><span>'+a.expenses.length+" dépense"+(a.expenses.length>1?"s":"")+"</span></div>";
+ h+='<div class="card cs"><b class="ts">Par foyer</b><table><tr><th>Foyer</th><th>A payé</th><th>Sa part</th>'+(pays.length?"<th>Réglé</th>":"")+"<th>Solde</th></tr>";
  var tot=0;
- a.foyers.forEach(function(f){var x=r[f.id];tot+=x.bal;h+="<tr><td>"+esc(f.name)+"</td><td>"+money(x.paid)+"</td><td>"+money(x.owed)+'</td><td class="'+(x.bal>0?"pos":x.bal<0?"neg":"")+'">'+(x.bal>0?"+":"")+money(x.bal)+"</td></tr>"});
- h+='</table><div class="mut" style="margin-top:6px">Total des soldes : '+money(tot)+". Solde positif : le foyer doit recevoir. Négatif : il doit payer.</div></div>";
- var tr=transfers(r);
+ a.foyers.forEach(function(f){var x=r[f.id];tot+=x.bal;h+="<tr><td>"+esc(f.name)+"</td><td>"+money(x.paid)+"</td><td>"+money(x.owed)+"</td>"+(pays.length?"<td>"+(x.pay>0?"+":"")+money(x.pay)+"</td>":"")+'<td class="'+(x.bal>0?"pos":x.bal<0?"neg":"")+'">'+(x.bal>0?"+":"")+money(x.bal)+"</td></tr>"});
+ h+='</table><div class="mut" style="margin-top:6px">Total des soldes : '+money(tot)+". Solde positif : le foyer doit recevoir. Négatif : il doit payer."+(pays.length?" Le solde tient compte des remboursements déjà faits.":"")+"</div></div>";
+ var tl=transferList(a);
  h+='<div class="card cs"><b class="ts">Qui rembourse qui</b>';
- if(!tr.length)h+='<p class="mut" style="margin:6px 0 0">'+(a.expenses.length?"Les comptes sont équilibrés.":"Ajoutez des dépenses pour voir les remboursements.")+"</p>";
- tr.forEach(function(t){h+='<div class="pr"><span>'+esc(fname(a,t.from))+" → "+esc(fname(a,t.to))+"</span><b>"+money(t.c)+"</b></div>"});
- h+="</div>";
+ if(!tl.length)h+='<p class="mut" style="margin:6px 0 0">'+(a.expenses.length?"Tout est remboursé : les comptes sont équilibrés.":"Ajoutez des dépenses pour voir les remboursements.")+"</p>";
+ tl.forEach(function(t){
+  var at='data-from="'+t.from+'" data-to="'+t.to+'"';
+  h+='<div class="tr"><div class="row"><span>'+esc(fname(a,t.from))+" → "+esc(fname(a,t.to))+"</span><b>"+money(t.c)+"</b></div>";
+  t.debt.forEach(function(d){h+='<div class="row sub"><span>Dû par '+esc(d.label)+" : "+money(d.c)+'</span><button class="btn sm s" data-act="payNew" '+at+' data-g="'+d.key+'" data-c="'+d.c+'">Remboursé</button></div>'});
+  if(t.cred.length)h+='<div class="mut" style="margin-top:6px">À recevoir par : '+t.cred.map(function(c){return esc(c.label)+" "+money(c.c)}).join(" · ")+"</div>";
+  h+='<div style="margin-top:8px"><button class="btn sm s" data-act="payNew" '+at+' data-g="" data-c="'+t.c+'">'+(t.debt.length?"Tout le foyer a remboursé":"Marquer comme remboursé")+"</button></div></div>";
+ });
+ h+='<div class="tr"><button class="btn sm" data-act="payAdd">+ Ajouter un remboursement</button></div></div>';
+ if(pays.length){
+  h+='<div class="card cs"><b class="ts">Remboursements enregistrés</b>';
+  pays.slice().sort(function(x,y){return x.date<y.date?1:x.date>y.date?-1:0}).forEach(function(q){
+   var gl="";if(q.g){var g=groups(a,foyer(a,q.from)||{}).filter(function(z){return z.key===q.g})[0];if(g)gl=" – "+g.label}
+   h+='<div class="tr"><div class="row"><span>'+dfr(q.date)+" · "+esc(fname(a,q.from))+esc(gl)+" → "+esc(fname(a,q.to))+"</span><b>"+money(Math.round(q.amount*100))+"</b></div>"+(q.note?'<div class="mut">'+esc(q.note)+"</div>":"")+'<button class="btn sm danger" data-act="delPay" data-id="'+q.id+'" style="margin-top:6px">Supprimer</button></div>';
+  });
+  h+="</div>";
+ }
  h+='<div class="card cs"><b class="ts">Par participant</b><table><tr><th>Personne</th><th>A payé</th><th>Cadeaux reçus</th></tr>';
- a.people.forEach(function(p){
+ a.people.forEach(function(q){
   var paid=0,n=0,v=0;
   a.expenses.forEach(function(x){
-   var c=Math.round(x.amount*100);if(x.payerId===p.id)paid+=c;
+   var c=Math.round(x.amount*100);if(x.payerId===q.id)paid+=c;
    var f=x.type==="couple"?foyer(a,x.benId):null;
-   if((x.type==="person"&&x.benId===p.id)||(f&&f.couple&&f.couple.indexOf(p.id)>=0)){n++;v+=c}
+   if((x.type==="person"&&x.benId===q.id)||(f&&f.couple&&f.couple.indexOf(q.id)>=0)){n++;v+=c}
   });
-  h+="<tr><td>"+esc(p.name)+'<div class="mut">'+esc(fname(a,p.foyerId))+"</div></td><td>"+money(paid)+"</td><td>"+n+" ("+money(v)+")</td></tr>";
+  h+="<tr><td>"+esc(q.name)+'<div class="mut">'+esc(fname(a,q.foyerId))+"</div></td><td>"+money(paid)+"</td><td>"+n+" ("+money(v)+")</td></tr>";
  });
  h+="</table></div>";
  return h;
@@ -354,13 +459,28 @@ function updateSum(){
  });
  $("x_sum").innerHTML=[t,rp,ph].filter(Boolean).map(esc).join("<br>");
 }
+var PAY=null;
+function today(){var d=new Date();return d.getFullYear()+"-"+("0"+(d.getMonth()+1)).slice(-2)+"-"+("0"+d.getDate()).slice(-2)}
+function payModal(from,to,g,c){
+ var a=acc();PAY={from:from,to:to,g:g};
+ var h="<h2>Remboursement</h2>";
+ if(from&&to){
+  var gl="";if(g){var gg=groups(a,foyer(a,from)).filter(function(z){return z.key===g})[0];if(gg)gl=" – "+gg.label}
+  h+='<p style="margin-top:0"><b>'+esc(fname(a,from))+esc(gl)+"</b> → <b>"+esc(fname(a,to))+"</b></p>";
+ }else{
+  var o=a.foyers.map(function(f){return '<option value="'+f.id+'">'+esc(f.name)+"</option>"}).join("");
+  h+='<label for="q_f">Qui a remboursé</label><select id="q_f"><option value="">Choisir…</option>'+o+'</select><label for="q_t">À qui</label><select id="q_t"><option value="">Choisir…</option>'+o+"</select>";
+ }
+ h+='<label for="q_a">Montant remboursé (€)</label><input id="q_a" inputmode="decimal" value="'+(c?String(c/100).replace(".",","):"")+'"><label for="q_d">Date</label><input id="q_d" type="date" value="'+today()+'"><label for="q_n">Note (optionnel)</label><input id="q_n" maxlength="80" placeholder="Virement, espèces…"><div class="err" id="m_err" aria-live="polite"></div>'+acts('<button class="btn s" data-act="paySave" data-max="'+(c||0)+'">Enregistrer</button>');
+ modal(h);
+}
 function menuModal(){
  modal('<h2>'+esc(acc().name)+'</h2><button class="btn full" data-act="share">Partager (lien)</button><button class="btn full" data-act="export">Exporter (fichier)</button><button class="btn full" data-act="rename">Renommer</button><button class="btn danger full" data-act="delAcc">Supprimer le compte</button><button class="btn full" data-act="close">Fermer</button>');
 }
 function enc(o){return encodeURIComponent(btoa(unescape(encodeURIComponent(JSON.stringify(o)))))}
 function dec(s){return JSON.parse(decodeURIComponent(escape(atob(decodeURIComponent(s)))))}
 function validAcc(o){return o&&Array.isArray(o.foyers)&&Array.isArray(o.people)&&Array.isArray(o.expenses)}
-function adopt(o){var a={id:uid(),name:String(o.name||"Compte importé"),foyers:o.foyers,people:o.people,expenses:o.expenses};a.expenses.forEach(function(x){x.parts=x.parts||{};x.amount=Number(x.amount)||0});S.accounts.push(a);save();S.cur=a.id;S.tab="foyers";closeModal();render()}
+function adopt(o){var a={id:uid(),name:String(o.name||"Compte importé"),foyers:o.foyers,people:o.people,expenses:o.expenses,payments:o.payments||[]};a.expenses.forEach(function(x){x.parts=x.parts||{};x.amount=Number(x.amount)||0});S.accounts.push(a);save();S.cur=a.id;S.tab="dep";closeModal();render()}
 
 
 /* Partage */
@@ -391,16 +511,20 @@ function buildPdf(a){
  function title(t){room(14);y+=4;doc.setFont("helvetica","bold");doc.setFontSize(13);doc.setTextColor(15,110,86);doc.text(t,m,y);y+=2;doc.setDrawColor(15,110,86);doc.line(m,y,R,y);y+=6;doc.setTextColor(30,30,30)}
  function line(l,r,bold){room(7);doc.setFont("helvetica",bold?"bold":"normal");doc.setFontSize(11);var w=doc.splitTextToSize(String(l),r?R-m-40:R-m);doc.text(w,m,y);if(r)doc.text(String(r),R,y,{align:"right"});y+=6*w.length}
  function note(t){doc.setFont("helvetica","normal");doc.setFontSize(9.5);doc.setTextColor(95,94,90);var w=doc.splitTextToSize(String(t),R-m);room(5*w.length);doc.text(w,m,y);y+=5*w.length;doc.setTextColor(30,30,30)}
- var r=calc(a),tr=transfers(r),d=new Date().toLocaleDateString("fr-FR");
+ var r=calc(a),tr=transferList(a),d=new Date().toLocaleDateString("fr-FR");
  doc.setFont("helvetica","bold");doc.setFontSize(18);doc.text("BZH Counts : "+a.name,m,y);y+=7;
  note("Rapport du "+d+". Montants en euros, arrondis au centime. Situation à cette date.");
  title("Remboursements à effectuer");
  if(!tr.length)line(a.expenses.length?"Les comptes sont équilibrés.":"Aucune dépense enregistrée.");
- tr.forEach(function(t){line(fname(a,t.from)+" doit à "+fname(a,t.to),pm(t.c),true)});
+ tr.forEach(function(t){line(fname(a,t.from)+" doit à "+fname(a,t.to),pm(t.c),true);t.debt.forEach(function(q){note("     dont "+q.label+" : "+pm(q.c))})});
+ if((a.payments||[]).length){
+  title("Remboursements déjà effectués");
+  a.payments.slice().sort(function(x,y){return x.date<y.date?-1:1}).forEach(function(q){line(dfr(q.date)+" : "+fname(a,q.from)+" a remboursé "+fname(a,q.to)+(q.note?" ("+q.note+")":""),pm(Math.round(q.amount*100)))});
+ }
  title("Soldes par foyer");
  room(8);doc.setFont("helvetica","bold");doc.setFontSize(10);doc.text("Foyer",m,y);doc.text("A payé",R-70,y,{align:"right"});doc.text("Sa part",R-35,y,{align:"right"});doc.text("Solde",R,y,{align:"right"});y+=6;
  a.foyers.forEach(function(f){var x=r[f.id];room(7);doc.setFont("helvetica","normal");doc.setFontSize(11);doc.text(f.name,m,y);doc.text(pm(x.paid),R-70,y,{align:"right"});doc.text(pm(x.owed),R-35,y,{align:"right"});doc.text((x.bal>0?"+":"")+pm(x.bal),R,y,{align:"right"});y+=6});
- note("Solde positif : le foyer doit recevoir. Solde négatif : le foyer doit payer.");
+ note("Solde positif : le foyer doit recevoir. Solde négatif : le foyer doit payer."+((a.payments||[]).length?" Les soldes tiennent compte des remboursements déjà effectués.":""));
  title("Dépenses ("+a.expenses.length+")");
  a.expenses.forEach(function(x){
   var sp=split(x),p=person(a,x.payerId);
@@ -434,12 +558,12 @@ function act(n,d){
  var a=acc(),v;
  switch(n){
  case "home":S.cur=null;render();break;
- case "open":S.cur=d.id;S.tab="foyers";render();break;
+ case "open":S.cur=d.id;S.tab="dep";render();break;
  case "tab":S.tab=d.v;render();window.scrollTo(0,0);break;
  case "close":closeModal();break;
  case "newacc":newAccModal();break;
  case "saveNewAcc":v=$("n_name").value.trim();if(!v){$("m_err").textContent="Donnez un nom au compte.";return}
-  var na=makeAccount(v,$("n_tpl").checked);S.accounts.push(na);save();S.cur=na.id;S.tab="foyers";closeModal();render();break;
+  var na=makeAccount(v,$("n_tpl").checked);S.accounts.push(na);save();S.cur=na.id;S.tab="dep";closeModal();render();break;
  case "impfile":$("imp").click();break;
  case "menu":menuModal();break;
  case "rename":modal('<h2>Renommer le compte</h2><label for="r_n">Nom</label><input id="r_n" value="'+esc(a.name)+'" maxlength="60"><div class="err" id="m_err" aria-live="polite"></div>'+acts('<button class="btn d" data-act="saveRename">Enregistrer</button>'));break;
@@ -502,6 +626,19 @@ function act(n,d){
   if(D.id)a.expenses=a.expenses.map(function(x){return x.id===D.id?ex:x});else a.expenses.push(ex);
   save();closeModal();S.tab="dep";render();break;
  case "delExp":if(D&&D.id){var did=D.id;a.expenses=a.expenses.filter(function(x){return x.id!==did});save();closeModal();render()}break;
+ case "view":S.view=d.v;render();break;
+ case "payNew":payModal(d.from,d.to,d.g||"",parseInt(d.c,10)||0);break;
+ case "payAdd":payModal("","","",0);break;
+ case "paySave":
+  var q={id:uid(),from:PAY.from,to:PAY.to,g:PAY.g||"",amount:amountOf($("q_a").value),date:$("q_d").value||today(),note:$("q_n").value.trim()};
+  if(!PAY.from){q.from=$("q_f").value;q.to=$("q_t").value}
+  if(!q.from||!q.to){$("m_err").textContent="Choisissez qui a remboursé et à qui.";return}
+  if(q.from===q.to){$("m_err").textContent="Les deux foyers doivent être différents.";return}
+  if(!(q.amount>0)){$("m_err").textContent="Saisissez un montant supérieur à 0.";return}
+  var mx=parseInt(d.max,10)||0;if(mx&&Math.round(q.amount*100)>mx){$("m_err").textContent="Le montant dépasse ce qui reste à rembourser ("+money(mx)+").";return}
+  a.payments=a.payments||[];a.payments.push(q);save();closeModal();S.tab="soldes";render();toast("Remboursement enregistré");break;
+ case "delPay":modal("<h2>Supprimer ce remboursement ?</h2><p>Il sera de nouveau compté comme à rembourser.</p>"+acts('<button class="btn danger" data-act="delPayOk" data-id="'+d.id+'">Supprimer</button>'));break;
+ case "delPayOk":a.payments=(a.payments||[]).filter(function(z){return z.id!==d.id});save();closeModal();render();break;
  case "importOk":if(pendingImport){var o=pendingImport;pendingImport=null;adopt(o)}break;
  case "importNo":pendingImport=null;closeModal();break;
  }
