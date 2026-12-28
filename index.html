@@ -73,6 +73,8 @@ input.xf{font-size:13px}
 .tr{padding:10px 0;border-top:1px solid var(--line)}
 .tr .sub{font-size:13px;padding:6px 0 0 10px}
 .dl{font-size:13px;color:var(--mut);padding:2px 0 2px 24px;gap:8px}
+.row>b:last-child,.row>span:last-child{white-space:nowrap}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--s-b);margin-right:8px;vertical-align:baseline}
 .err{min-height:20px;color:var(--neg);font-size:13px;margin-top:8px}
 table{width:100%;border-collapse:collapse;font-size:14px}
 th{font-weight:500;color:var(--tx2);font-size:12px;text-align:right;padding:4px 0}
@@ -362,28 +364,28 @@ function soldesHTML(a){
  h+='<div class="card cs"><b class="ts">Qui rembourse qui</b>';
  if(!tl.length&&!il.length)h+='<p class="mut" style="margin:6px 0 0">'+(a.expenses.length?"Tout est remboursé : les comptes sont équilibrés.":"Ajoutez des dépenses pour voir les remboursements.")+"</p>";
  tl.forEach(function(t){
-  h+='<div class="tr"><div class="row"><b>'+esc(fname(a,t.from))+" → "+esc(fname(a,t.to))+"</b><b>"+money(t.c)+"</b></div>";
-  var multi=false;
+  h+='<div class="tr"><div class="row"><b>Foyer '+esc(fname(a,t.from))+" → Foyer "+esc(fname(a,t.to))+"</b><b>"+money(t.c)+"</b></div>";
+  var multi=false,first;
   t.groups.forEach(function(g){
-   h+='<div style="height:6px"></div>';
-   if(g.items.length){h+='<div class="row sub"><span>Dû par '+esc(g.label)+"</span><b>"+money(g.c)+"</b></div>";g.items.forEach(function(q){h+='<div class="row dl"><span>pour '+esc(q.title)+"</span><span>"+money(q.c)+"</span></div>"})}
+   h+='<div style="height:6px"></div>';first=true;function dot(){var d=first?'<i class="dot"></i>':"";first=false;return d}
+   if(g.items.length){h+='<div class="row sub"><span>'+dot()+'Dû par '+esc(g.label)+"</span><b>"+money(g.c)+"</b></div>";g.items.forEach(function(q){h+='<div class="row dl"><span>pour '+esc(q.title)+"</span><span>"+money(q.c)+"</span></div>"})}
    if(g.back.length){
-    h+='<div class="row sub"><span>À déduire : ce que '+esc(fname(a,t.to))+" doit "+esc(aLbl(g.label))+"</span><b>− "+money(g.backC)+"</b></div>";
+    h+='<div class="row sub"><span>'+dot()+'À déduire : ce que Foyer '+esc(fname(a,t.to))+" doit "+esc(aLbl(g.label))+"</span><b>− "+money(g.backC)+"</b></div>";
     g.back.forEach(function(q){h+='<div class="row dl"><span>pour '+esc(q.title)+" (dû par "+esc(q.label)+")</span><span>"+money(q.c)+"</span></div>"});
    }
-   g.paid.forEach(function(q){h+='<div class="row sub"><span>Déjà remboursé le '+dfr(q.date)+" par "+esc(g.label)+'</span><b>− '+money(Math.round(q.amount*100))+"</b></div>"});
-   if(g.back.length||g.paid.length||!g.items.length)h+='<div class="row sub"><b>'+(g.net>=0?"Reste dû par "+esc(g.label):esc(g.label)+" à percevoir de "+esc(fname(a,t.to)))+"</b><b>"+money(Math.abs(g.net))+"</b></div>";
+   g.paid.forEach(function(q){h+='<div class="row sub"><span>'+dot()+'Déjà remboursé le '+dfr(q.date)+" par "+esc(g.label)+'</span><b>− '+money(Math.round(q.amount*100))+"</b></div>"});
+   if(g.back.length||g.paid.length||!g.items.length)h+='<div class="row sub"><b>'+dot()+(g.net>=0?"Reste dû par "+esc(g.label):esc(g.label)+" à percevoir de Foyer "+esc(fname(a,t.to)))+"</b><b>"+money(Math.abs(g.net))+"</b></div>";
    if(g.back.length||g.paid.length)multi=true;
   });
-  t.paidF.forEach(function(q){multi=true;h+='<div class="row sub"><span>Déjà remboursé le '+dfr(q.date)+" par "+esc(fname(a,t.from))+'</span><b>− '+money(Math.round(q.amount*100))+"</b></div>"});
+  t.paidF.forEach(function(q){multi=true;h+='<div class="row sub"><span>Déjà remboursé le '+dfr(q.date)+" par Foyer "+esc(fname(a,t.from))+'</span><b>− '+money(Math.round(q.amount*100))+"</b></div>"});
   t.paidBack.forEach(function(q){multi=true;h+='<div class="row sub"><span>Remboursé en sens inverse le '+dfr(q.date)+'</span><b>+ '+money(Math.round(q.amount*100))+"</b></div>"});
-  if(multi||t.groups.length>1)h+='<div class="row sub" style="margin-top:6px"><b>Total à verser par '+esc(fname(a,t.from))+" à "+esc(fname(a,t.to))+"</b><b>"+money(t.c)+"</b></div>";
+  if(multi||t.groups.length>1)h+='<div class="row sub" style="margin-top:6px"><b>Total à verser par Foyer '+esc(fname(a,t.from))+" à Foyer "+esc(fname(a,t.to))+"</b><b>"+money(t.c)+"</b></div>";
   h+="</div>";
  });
  if(il.length){
   h+='<div class="tr"><div class="mut" style="margin-bottom:6px">Au sein d\'un même foyer</div>';
   il.forEach(function(d){
-   h+='<div class="row"><b>'+esc(d.label)+" → "+esc(d.payerName)+' <span class="mut">(dans '+esc(fname(a,d.F))+")</span></b><b>"+money(d.c)+"</b></div>";
+   h+='<div class="row"><b><i class="dot"></i>'+esc(d.label)+" → "+esc(d.payerName)+' <span class="mut">(dans Foyer '+esc(fname(a,d.F))+")</span></b><b>"+money(d.c)+"</b></div>";
    d.items.forEach(function(q){h+='<div class="row dl"><span>pour '+esc(q.title)+"</span><span>"+money(q.c)+"</span></div>"});
    d.paid.forEach(function(q){h+='<div class="row sub"><span>Déjà remboursé le '+dfr(q.date)+'</span><b>− '+money(Math.round(q.amount*100))+"</b></div>"});
    if(d.paid.length)h+='<div class="row sub"><span>Reste à rembourser</span><b>'+money(d.c)+"</b></div>";
@@ -573,7 +575,7 @@ function buildPdf(a){
  note("Rapport du "+d+". Montants en euros, arrondis au centime. Situation à cette date.");
  title("Remboursements à effectuer");
  if(!tr.length)line(a.expenses.length?"Les comptes sont équilibrés.":"Aucune dépense enregistrée.");
- tr.forEach(function(t){line(fname(a,t.from)+" doit à "+fname(a,t.to),pm(t.c),true);
+ tr.forEach(function(t){line("Foyer "+fname(a,t.from)+" doit à Foyer "+fname(a,t.to),pm(t.c),true);
   t.groups.forEach(function(g){
    if(g.items.length){note("     Dû par "+g.label+" : "+pm(g.c));g.items.forEach(function(q){note("          pour "+q.title+" : "+pm(q.c))})}
    if(g.back.length){note("     À déduire (ce que "+fname(a,t.to)+" doit "+aLbl(g.label)+") : - "+pm(g.backC));g.back.forEach(function(q){note("          pour "+q.title+" (dû par "+q.label+") : "+pm(q.c))})}
