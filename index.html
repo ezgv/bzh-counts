@@ -263,6 +263,19 @@ function internalDebts(a){
  }).filter(function(d){return d.c>0}).sort(function(x,y){return a.foyers.findIndex(function(f){return f.id===x.F})-a.foyers.findIndex(function(f){return f.id===y.F})});
 }
 function aLbl(l){return /^le couple/.test(l)?l.replace(/^le couple/,"au couple"):"à "+l}
+function cap(l){return l.charAt(0).toUpperCase()+l.slice(1)}
+function listFr(l){return l.length<2?l.join(""):l.slice(0,-1).join(", ")+" et "+l[l.length-1]}
+function unitDebts(a){
+ var M={},ord=[];
+ function U(F,key,label){var k=F+"|"+key;if(!M[k]){M[k]={F:F,key:key,label:label,owes:[],recv:[]};ord.push(k)}return M[k]}
+ transferList(a).forEach(function(t){t.groups.forEach(function(g){
+  if(g.net>0)U(t.from,g.key,g.label).owes.push({to:"Foyer "+fname(a,t.to),c:g.net,titles:g.items.map(function(q){return q.title}),ded:g.backC});
+  else if(g.net<0)U(t.from,g.key,g.label).recv.push({from:"Foyer "+fname(a,t.to),c:-g.net});
+ })});
+ internalDebts(a).forEach(function(d){U(d.F,d.g,d.label).owes.push({to:d.payerName,c:d.c,titles:d.items.map(function(q){return q.title}),ded:0})});
+ function ix(u){var f=foyer(a,u.F),gi=f?groups(a,f).map(function(g){return g.key}).indexOf(u.key):0;return a.foyers.indexOf(f)*100+gi}
+ return ord.map(function(k){var u=M[k];u.tot=u.owes.reduce(function(t,o){return t+o.c},0);u.rtot=u.recv.reduce(function(t,o){return t+o.c},0);return u}).sort(function(x,y){return ix(x)-ix(y)});
+}
 function remaining(a,from,to){var t=transferList(a).filter(function(z){return z.from===from&&z.to===to})[0];return t?t.c:0}
 function transfers(r){
  var cr=[],de=[];
@@ -382,10 +395,29 @@ function soldesHTML(a){
   if(multi||t.groups.length>1)h+='<div class="row sub" style="margin-top:6px"><b>Total à verser par Foyer '+esc(fname(a,t.from))+" à Foyer "+esc(fname(a,t.to))+"</b><b>"+money(t.c)+"</b></div>";
   h+="</div>";
  });
+ h+="</div>";
+ var ud=unitDebts(a);
+ h+='<div class="card cs"><b class="ts">Restant dû par individu / couple</b>';
+ if(!ud.length)h+='<p class="mut" style="margin:6px 0 0">Rien à rembourser pour l\'instant.</p>';
+ ud.forEach(function(u){
+  h+='<div class="tr">';
+  if(u.owes.length){
+   h+='<div class="row"><b><i class="dot"></i>'+esc(cap(u.label))+' doit</b><b>'+money(u.tot)+'</b></div><div class="mut" style="padding-left:18px;margin-top:-2px">Foyer '+esc(fname(a,u.F))+"</div>";
+   u.owes.forEach(function(o){h+='<div class="row dl"><span>à '+esc(o.to)+" pour "+esc(listFr(o.titles))+(o.ded?" (après déduction de "+money(o.ded)+")":"")+"</span><span>"+money(o.c)+"</span></div>"});
+  }
+  if(u.recv.length){
+   h+='<div class="row"><b><i class="dot"></i>'+esc(cap(u.label))+' doit percevoir</b><b>'+money(u.rtot)+'</b></div>'+(u.owes.length?"":'<div class="mut" style="padding-left:18px;margin-top:-2px">Foyer '+esc(fname(a,u.F))+"</div>");
+   u.recv.forEach(function(o){h+='<div class="row dl"><span>de '+esc(o.from)+"</span><span>"+money(o.c)+"</span></div>"});
+  }
+  h+="</div>";
+ });
+ h+="</div>";
+ h+='<div class="card cs"><b class="ts">Au sein d\'un même foyer</b>';
+ if(!il.length)h+='<p class="mut" style="margin:6px 0 0">Aucune dette entre membres d\'un même foyer.</p>';
  if(il.length){
-  h+='<div class="tr"><div class="mut" style="margin-bottom:6px">Au sein d\'un même foyer</div>';
+  h+='<div class="tr">';
   il.forEach(function(d){
-   h+='<div class="row"><b><i class="dot"></i>'+esc(d.label)+" → "+esc(d.payerName)+' <span class="mut">(dans Foyer '+esc(fname(a,d.F))+")</span></b><b>"+money(d.c)+"</b></div>";
+   h+='<div class="row"><b><i class="dot"></i>'+esc(cap(d.label))+" → "+esc(d.payerName)+' <span class="mut">(dans Foyer '+esc(fname(a,d.F))+")</span></b><b>"+money(d.c)+"</b></div>";
    d.items.forEach(function(q){h+='<div class="row dl"><span>pour '+esc(q.title)+"</span><span>"+money(q.c)+"</span></div>"});
    d.paid.forEach(function(q){h+='<div class="row sub"><span>Déjà remboursé le '+dfr(q.date)+'</span><b>− '+money(Math.round(q.amount*100))+"</b></div>"});
    if(d.paid.length)h+='<div class="row sub"><span>Reste à rembourser</span><b>'+money(d.c)+"</b></div>";
@@ -569,6 +601,7 @@ function buildPdf(a){
  function room(h){if(y+h>282){doc.addPage();y=m}}
  function title(t){room(14);y+=4;doc.setFont("helvetica","bold");doc.setFontSize(13);doc.setTextColor(15,110,86);doc.text(t,m,y);y+=2;doc.setDrawColor(15,110,86);doc.line(m,y,R,y);y+=6;doc.setTextColor(30,30,30)}
  function line(l,r,bold){room(7);doc.setFont("helvetica",bold?"bold":"normal");doc.setFontSize(11);var w=doc.splitTextToSize(String(l),r?R-m-40:R-m);doc.text(w,m,y);if(r)doc.text(String(r),R,y,{align:"right"});y+=6*w.length}
+ function hl(t){room(7);doc.setFont("helvetica","bold");doc.setFontSize(10.5);doc.setTextColor(15,110,86);doc.setFillColor(15,110,86);doc.triangle(m+3,y-3.4,m+3,y+0.6,m+7,y-1.4,"F");var w=doc.splitTextToSize(String(t),R-m-14);doc.text(w,m+10,y);y+=5.5*w.length;doc.setTextColor(30,30,30)}
  function note(t){doc.setFont("helvetica","normal");doc.setFontSize(9.5);doc.setTextColor(95,94,90);var w=doc.splitTextToSize(String(t),R-m);room(5*w.length);doc.text(w,m,y);y+=5*w.length;doc.setTextColor(30,30,30)}
  var r=calc(a),tr=transferList(a),d=new Date().toLocaleDateString("fr-FR");
  doc.setFont("helvetica","bold");doc.setFontSize(18);doc.text("BZH Counts : "+a.name,m,y);y+=7;
@@ -580,9 +613,18 @@ function buildPdf(a){
    if(g.items.length){note("     Dû par "+g.label+" : "+pm(g.c));g.items.forEach(function(q){note("          pour "+q.title+" : "+pm(q.c))})}
    if(g.back.length){note("     À déduire (ce que "+fname(a,t.to)+" doit "+aLbl(g.label)+") : - "+pm(g.backC));g.back.forEach(function(q){note("          pour "+q.title+" (dû par "+q.label+") : "+pm(q.c))})}
    g.paid.forEach(function(q){note("     Déjà remboursé le "+dfr(q.date)+" par "+g.label+" : - "+pm(Math.round(q.amount*100)))});
-   if(g.back.length||g.paid.length)note("     "+(g.net>=0?"Reste dû par "+g.label:g.label+" à percevoir de "+fname(a,t.to))+" : "+pm(Math.abs(g.net)))});
+   hl((g.net>=0?"Reste dû par "+g.label:g.label+" à percevoir de Foyer "+fname(a,t.to))+" : "+pm(Math.abs(g.net)))});
   t.paidF.forEach(function(q){note("     Déjà remboursé le "+dfr(q.date)+" : - "+pm(Math.round(q.amount*100)))});
   y+=1});
+ var ud=unitDebts(a);
+ if(ud.length){
+  title("Restant dû par individu ou couple");
+  ud.forEach(function(u){
+   if(u.owes.length){line(cap(u.label)+" (Foyer "+fname(a,u.F)+") doit",pm(u.tot),true);u.owes.forEach(function(o){note("     à "+o.to+" pour "+listFr(o.titles)+(o.ded?" (après déduction de "+pm(o.ded)+")":"")+" : "+pm(o.c))})}
+   if(u.recv.length){line(cap(u.label)+" (Foyer "+fname(a,u.F)+") doit percevoir",pm(u.rtot),true);u.recv.forEach(function(o){note("     de "+o.from+" : "+pm(o.c))})}
+   y+=1;
+  });
+ }
  var il=internalDebts(a);
  if(il.length){
   title("Remboursements au sein d'un même foyer");
