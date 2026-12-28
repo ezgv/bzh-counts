@@ -72,6 +72,7 @@ input.xf{font-size:13px}
 .gl{display:flex;justify-content:space-between;gap:8px;padding:5px 0 5px 12px;font-size:13px;cursor:pointer}
 .tr{padding:10px 0;border-top:1px solid var(--line)}
 .tr .sub{font-size:13px;padding:6px 0 0 10px}
+.dl{font-size:13px;color:var(--mut);padding:2px 0 2px 24px;gap:8px}
 .err{min-height:20px;color:var(--neg);font-size:13px;margin-top:8px}
 table{width:100%;border-collapse:collapse;font-size:14px}
 th{font-weight:500;color:var(--tx2);font-size:12px;text-align:right;padding:4px 0}
@@ -200,31 +201,43 @@ function groupOwed(a,x,s){
  });
  return out;
 }
-function groupBal(a){
- var gb={};a.foyers.forEach(function(f){gb[f.id]={};groups(a,f).forEach(function(g){gb[f.id][g.key]=0})});
- function add(fid,k,c){var m=gb[fid];if(!m)return;if(m[k]==null){k=Object.keys(m)[0]}if(k==null)return;m[k]+=c}
+function pairData(a){
+ var items={},tot={};
  a.expenses.forEach(function(x){
-  var s=split(x),p=person(a,x.payerId);
-  if(p)add(p.foyerId,gkeyOf(a,p),s.c);
-  var go=groupOwed(a,x,s);
-  Object.keys(go).forEach(function(fid){Object.keys(go[fid]).forEach(function(k){add(fid,k,-go[fid][k])})});
+  var sp=split(x),p=person(a,x.payerId);if(!p)return;
+  var C=p.foyerId,go=groupOwed(a,x,sp);
+  Object.keys(go).forEach(function(D){
+   if(D===C)return;
+   var f=foyer(a,D),gs=f?groups(a,f):[],ks=gs.map(function(g){return g.key}),k=D+"|"+C;
+   Object.keys(go[D]).forEach(function(g){
+    var gg=ks.indexOf(g)>=0?g:(ks[0]||g);
+    (items[k]=items[k]||[]).push({g:gg,title:x.title,c:go[D][g]});
+    tot[k]=(tot[k]||0)+go[D][g];
+   });
+  });
  });
- (a.payments||[]).forEach(function(q){if(q.g)add(q.from,q.g,Math.round(q.amount*100))});
- return gb;
+ return {items:items,tot:tot};
 }
-function shareGroups(a,gb,fid,T,sign){
- var f=foyer(a,fid),gs=f?groups(a,f):[];if(gs.length<2)return [];
- var w=gs.map(function(g){return Math.max(0,sign*((gb[fid]||{})[g.key]||0))}),N=w.reduce(function(t,v){return t+v},0);
- if(!N)return [];
- var out=[],given=0;
- gs.forEach(function(g,i){var c=Math.floor(T*w[i]/N);given+=c;out.push({key:g.key,label:g.label,c:c,w:w[i]})});
- var rem=T-given;for(var i=0;rem>0;i=(i+1)%out.length){if(out[i].w>0){out[i].c++;rem--}}
- return out.filter(function(o){return o.c>0});
-}
+function payOf(a,from,to){return (a.payments||[]).filter(function(q){return q.from===from&&q.to===to})}
+function glabel(a,fid,key){var f=foyer(a,fid),g=f?groups(a,f).filter(function(z){return z.key===key})[0]:null;return g?g.label:(f?f.name:"")}
 function transferList(a){
- var r=calc(a),gb=groupBal(a);
- return transfers(r).map(function(t){return {from:t.from,to:t.to,c:t.c,debt:shareGroups(a,gb,t.from,t.c,-1),cred:shareGroups(a,gb,t.to,t.c,1)}});
+ var pd=pairData(a),out=[],F=a.foyers;
+ function sum(l){return l.reduce(function(t,q){return t+Math.round(q.amount*100)},0)}
+ for(var i=0;i<F.length;i++)for(var j=i+1;j<F.length;j++){
+  var A=F[i].id,B=F[j].id;
+  var net=(pd.tot[A+"|"+B]||0)-(pd.tot[B+"|"+A]||0)-sum(payOf(a,A,B))+sum(payOf(a,B,A));
+  if(!net)continue;
+  var D=net>0?A:B,C=net>0?B:A,c=Math.abs(net),fd=foyer(a,D),gross=[];
+  groups(a,fd).forEach(function(g){
+   var it=(pd.items[D+"|"+C]||[]).filter(function(q){return q.g===g.key});
+   if(it.length)gross.push({key:g.key,label:g.label,c:it.reduce(function(t,q){return t+q.c},0),items:it});
+  });
+  var back=(pd.items[C+"|"+D]||[]).map(function(q){return {title:q.title,c:q.c,label:glabel(a,C,q.g)}});
+  out.push({from:D,to:C,c:c,gross:gross,back:back,backC:pd.tot[C+"|"+D]||0,paid:payOf(a,D,C),paidBack:payOf(a,C,D)});
+ }
+ return out.sort(function(x,y){return y.c-x.c});
 }
+function remaining(a,from,to){var t=transferList(a).filter(function(z){return z.from===from&&z.to===to})[0];return t?t.c:0}
 function transfers(r){
  var cr=[],de=[];
  Object.keys(r).forEach(function(k){if(r[k].bal>0)cr.push([k,r[k].bal]);else if(r[k].bal<0)de.push([k,-r[k].bal])});
@@ -259,7 +272,7 @@ function homeHTML(){
   var t=a.expenses.reduce(function(q,x){return q+Math.round(x.amount*100)},0);
   h+='<div class="card ck nb" data-act="open" data-id="'+a.id+'" role="button" tabindex="0"><b class="tk">'+esc(a.name)+'</b><div class="mut">'+a.foyers.length+" foyers, "+a.people.length+" personnes, "+a.expenses.length+" dépenses, "+money(t)+"</div></div>";
  });
- h+='<button class="btn k full" data-act="newacc">+ Nouveau compte</button><button class="btn full" data-act="impfile">Importer un compte (fichier)</button>';
+ h+='<button class="btn k full" data-act="newacc">+ Nouveau compte</button><button class="btn full" data-act="impfile">Restaurer une sauvegarde (fichier)</button>';
  return h;
 }
 function foyersHTML(a){
@@ -320,36 +333,33 @@ function soldesHTML(a){
  var tot=0;
  a.foyers.forEach(function(f){var x=r[f.id];tot+=x.bal;h+="<tr><td>"+esc(f.name)+"</td><td>"+money(x.paid)+"</td><td>"+money(x.owed)+"</td>"+(pays.length?"<td>"+(x.pay>0?"+":"")+money(x.pay)+"</td>":"")+'<td class="'+(x.bal>0?"pos":x.bal<0?"neg":"")+'">'+(x.bal>0?"+":"")+money(x.bal)+"</td></tr>"});
  h+='</table><div class="mut" style="margin-top:6px">Total des soldes : '+money(tot)+". Solde positif : le foyer doit recevoir. Négatif : il doit payer."+(pays.length?" Le solde tient compte des remboursements déjà faits.":"")+"</div></div>";
+
  var tl=transferList(a);
  h+='<div class="card cs"><b class="ts">Qui rembourse qui</b>';
  if(!tl.length)h+='<p class="mut" style="margin:6px 0 0">'+(a.expenses.length?"Tout est remboursé : les comptes sont équilibrés.":"Ajoutez des dépenses pour voir les remboursements.")+"</p>";
  tl.forEach(function(t){
-  var at='data-from="'+t.from+'" data-to="'+t.to+'"';
-  h+='<div class="tr"><div class="row"><span>'+esc(fname(a,t.from))+" → "+esc(fname(a,t.to))+"</span><b>"+money(t.c)+"</b></div>";
-  t.debt.forEach(function(d){h+='<div class="row sub"><span>Dû par '+esc(d.label)+" : "+money(d.c)+'</span><button class="btn sm s" data-act="payNew" '+at+' data-g="'+d.key+'" data-c="'+d.c+'">Remboursé</button></div>'});
-  if(t.cred.length)h+='<div class="mut" style="margin-top:6px">À recevoir par : '+t.cred.map(function(c){return esc(c.label)+" "+money(c.c)}).join(" · ")+"</div>";
-  h+='<div style="margin-top:8px"><button class="btn sm s" data-act="payNew" '+at+' data-g="" data-c="'+t.c+'">'+(t.debt.length?"Tout le foyer a remboursé":"Marquer comme remboursé")+"</button></div></div>";
- });
- h+='<div class="tr"><button class="btn sm" data-act="payAdd">+ Ajouter un remboursement</button></div></div>';
- if(pays.length){
-  h+='<div class="card cs"><b class="ts">Remboursements enregistrés</b>';
-  pays.slice().sort(function(x,y){return x.date<y.date?1:x.date>y.date?-1:0}).forEach(function(q){
-   var gl="";if(q.g){var g=groups(a,foyer(a,q.from)||{}).filter(function(z){return z.key===q.g})[0];if(g)gl=" – "+g.label}
-   h+='<div class="tr"><div class="row"><span>'+dfr(q.date)+" · "+esc(fname(a,q.from))+esc(gl)+" → "+esc(fname(a,q.to))+"</span><b>"+money(Math.round(q.amount*100))+"</b></div>"+(q.note?'<div class="mut">'+esc(q.note)+"</div>":"")+'<button class="btn sm danger" data-act="delPay" data-id="'+q.id+'" style="margin-top:6px">Supprimer</button></div>';
+  h+='<div class="tr"><div class="row"><b>'+esc(fname(a,t.from))+" → "+esc(fname(a,t.to))+"</b><b>"+money(t.c)+"</b></div>";
+  t.gross.forEach(function(g){
+   h+='<div class="row sub"><span>Dû par '+esc(g.label)+"</span><b>"+money(g.c)+"</b></div>";
+   g.items.forEach(function(q){h+='<div class="row dl"><span>pour '+esc(q.title)+"</span><span>"+money(q.c)+"</span></div>"});
   });
+  if(t.back.length){
+   h+='<div class="row sub"><span>À déduire : ce que '+esc(fname(a,t.to))+" doit à "+esc(fname(a,t.from))+"</span><b>− "+money(t.backC)+"</b></div>";
+   t.back.forEach(function(q){h+='<div class="row dl"><span>pour '+esc(q.title)+" (dû par "+esc(q.label)+")</span><span>"+money(q.c)+"</span></div>"});
+  }
+  t.paid.forEach(function(q){h+='<div class="row sub"><span>Déjà remboursé le '+dfr(q.date)+(q.g?" par "+esc(glabel(a,q.from,q.g)):"")+'</span><b>− '+money(Math.round(q.amount*100))+"</b></div>"});
+  t.paidBack.forEach(function(q){h+='<div class="row sub"><span>Remboursé en sens inverse le '+dfr(q.date)+'</span><b>+ '+money(Math.round(q.amount*100))+"</b></div>"});
+  if(t.back.length||t.paid.length||t.paidBack.length)h+='<div class="row sub"><span>Reste à rembourser</span><b>'+money(t.c)+"</b></div>";
   h+="</div>";
- }
- h+='<div class="card cs"><b class="ts">Par participant</b><table><tr><th>Personne</th><th>A payé</th><th>Cadeaux reçus</th></tr>';
- a.people.forEach(function(q){
-  var paid=0,n=0,v=0;
-  a.expenses.forEach(function(x){
-   var c=Math.round(x.amount*100);if(x.payerId===q.id)paid+=c;
-   var f=x.type==="couple"?foyer(a,x.benId):null;
-   if((x.type==="person"&&x.benId===q.id)||(f&&f.couple&&f.couple.indexOf(q.id)>=0)){n++;v+=c}
-  });
-  h+="<tr><td>"+esc(q.name)+'<div class="mut">'+esc(fname(a,q.foyerId))+"</div></td><td>"+money(paid)+"</td><td>"+n+" ("+money(v)+")</td></tr>";
  });
- h+="</table></div>";
+ h+="</div>";
+ h+='<div class="card cs"><b class="ts">Remboursements effectués</b><p class="mut" style="margin:6px 0 10px">Notez ici chaque remboursement au fur et à mesure : par un foyer, un couple ou une personne.</p><button class="btn s full" data-act="payAdd">+ Enregistrer un remboursement</button>';
+ if(!pays.length)h+='<p class="mut" style="margin:10px 0 0">Aucun remboursement enregistré.</p>';
+ pays.slice().sort(function(x,y){return x.date<y.date?1:x.date>y.date?-1:0}).forEach(function(q){
+  var who=q.g?glabel(a,q.from,q.g)+" ("+fname(a,q.from)+")":fname(a,q.from);
+  h+='<div class="tr"><div class="row"><span>'+dfr(q.date)+" · "+esc(who)+" → "+esc(fname(a,q.to))+"</span><b>"+money(Math.round(q.amount*100))+"</b></div>"+(q.note?'<div class="mut">'+esc(q.note)+"</div>":"")+'<button class="btn sm danger" data-act="delPay" data-id="'+q.id+'" style="margin-top:6px">Supprimer</button></div>';
+ });
+ h+="</div>";
  return h;
 }
 
@@ -461,21 +471,21 @@ function updateSum(){
 }
 var PAY=null;
 function today(){var d=new Date();return d.getFullYear()+"-"+("0"+(d.getMonth()+1)).slice(-2)+"-"+("0"+d.getDate()).slice(-2)}
-function payModal(from,to,g,c){
- var a=acc();PAY={from:from,to:to,g:g};
- var h="<h2>Remboursement</h2>";
- if(from&&to){
-  var gl="";if(g){var gg=groups(a,foyer(a,from)).filter(function(z){return z.key===g})[0];if(gg)gl=" – "+gg.label}
-  h+='<p style="margin-top:0"><b>'+esc(fname(a,from))+esc(gl)+"</b> → <b>"+esc(fname(a,to))+"</b></p>";
- }else{
-  var o=a.foyers.map(function(f){return '<option value="'+f.id+'">'+esc(f.name)+"</option>"}).join("");
-  h+='<label for="q_f">Qui a remboursé</label><select id="q_f"><option value="">Choisir…</option>'+o+'</select><label for="q_t">À qui</label><select id="q_t"><option value="">Choisir…</option>'+o+"</select>";
- }
- h+='<label for="q_a">Montant remboursé (€)</label><input id="q_a" inputmode="decimal" value="'+(c?String(c/100).replace(".",","):"")+'"><label for="q_d">Date</label><input id="q_d" type="date" value="'+today()+'"><label for="q_n">Note (optionnel)</label><input id="q_n" maxlength="80" placeholder="Virement, espèces…"><div class="err" id="m_err" aria-live="polite"></div>'+acts('<button class="btn s" data-act="paySave" data-max="'+(c||0)+'">Enregistrer</button>');
- modal(h);
+function payOpts(a,fid,cur){
+ var f=foyer(a,fid),gs=f?groups(a,f):[],o='<option value="">Tout le foyer</option>';
+ if(gs.length>1)gs.forEach(function(g){o+='<option value="'+g.key+'"'+(g.key===cur?" selected":"")+">"+esc(g.label)+"</option>"});
+ return o;
+}
+function payHint(){
+ var a=acc(),f=$("q_f").value,t=$("q_t").value,h=$("q_h");
+ if(f&&t&&f!==t){var r=remaining(a,f,t);h.textContent=r?"Reste à rembourser de "+fname(a,f)+" à "+fname(a,t)+" : "+money(r)+".":"Rien à rembourser dans ce sens pour l'instant.";if(r&&!$("q_a").value)$("q_a").value=String(r/100).replace(".",",")}else h.textContent="";
+}
+function payModal(){
+ var a=acc(),o=a.foyers.map(function(f){return '<option value="'+f.id+'">'+esc(f.name)+"</option>"}).join("");
+ modal('<h2>Enregistrer un remboursement</h2><label for="q_f">Qui rembourse (foyer)</label><select id="q_f"><option value="">Choisir…</option>'+o+'</select><label for="q_g">Payé par</label><select id="q_g"><option value="">Tout le foyer</option></select><label for="q_t">À qui (foyer)</label><select id="q_t"><option value="">Choisir…</option>'+o+'</select><div class="mut" id="q_h" aria-live="polite" style="margin-top:6px"></div><label for="q_a">Montant remboursé (€)</label><input id="q_a" inputmode="decimal"><label for="q_d">Date</label><input id="q_d" type="date" value="'+today()+'"><label for="q_n">Note (optionnel)</label><input id="q_n" maxlength="80" placeholder="Virement, espèces…"><div class="err" id="m_err" aria-live="polite"></div>'+acts('<button class="btn s" data-act="paySave">Enregistrer</button>'));
 }
 function menuModal(){
- modal('<h2>'+esc(acc().name)+'</h2><button class="btn full" data-act="share">Partager (lien)</button><button class="btn full" data-act="export">Exporter (fichier)</button><button class="btn full" data-act="rename">Renommer</button><button class="btn danger full" data-act="delAcc">Supprimer le compte</button><button class="btn full" data-act="close">Fermer</button>');
+ modal('<h2>'+esc(acc().name)+'</h2><button class="btn full" data-act="share">Partager (lien)</button><button class="btn full" data-act="export">Sauvegarder (fichier)</button><p class="mut" style="margin:0 0 10px">La sauvegarde crée un fichier de ce compte. Il se réimporte avec « Restaurer une sauvegarde » sur l\'écran d\'accueil.</p><button class="btn full" data-act="rename">Renommer</button><button class="btn danger full" data-act="delAcc">Supprimer le compte</button><button class="btn full" data-act="close">Fermer</button>');
 }
 function enc(o){return encodeURIComponent(btoa(unescape(encodeURIComponent(JSON.stringify(o)))))}
 function dec(s){return JSON.parse(decodeURIComponent(escape(atob(decodeURIComponent(s)))))}
@@ -516,10 +526,13 @@ function buildPdf(a){
  note("Rapport du "+d+". Montants en euros, arrondis au centime. Situation à cette date.");
  title("Remboursements à effectuer");
  if(!tr.length)line(a.expenses.length?"Les comptes sont équilibrés.":"Aucune dépense enregistrée.");
- tr.forEach(function(t){line(fname(a,t.from)+" doit à "+fname(a,t.to),pm(t.c),true);t.debt.forEach(function(q){note("     dont "+q.label+" : "+pm(q.c))})});
+ tr.forEach(function(t){line(fname(a,t.from)+" doit à "+fname(a,t.to),pm(t.c),true);t.gross.forEach(function(g){note("     Dû par "+g.label+" : "+pm(g.c));g.items.forEach(function(q){note("          pour "+q.title+" : "+pm(q.c))})});
+  if(t.back.length){note("     À déduire (ce que "+fname(a,t.to)+" doit à "+fname(a,t.from)+") : - "+pm(t.backC))}
+  t.paid.forEach(function(q){note("     Déjà remboursé le "+dfr(q.date)+(q.g?" par "+glabel(a,q.from,q.g):"")+" : - "+pm(Math.round(q.amount*100)))});
+  y+=1});
  if((a.payments||[]).length){
   title("Remboursements déjà effectués");
-  a.payments.slice().sort(function(x,y){return x.date<y.date?-1:1}).forEach(function(q){line(dfr(q.date)+" : "+fname(a,q.from)+" a remboursé "+fname(a,q.to)+(q.note?" ("+q.note+")":""),pm(Math.round(q.amount*100)))});
+  a.payments.slice().sort(function(x,y){return x.date<y.date?-1:1}).forEach(function(q){line(dfr(q.date)+" : "+(q.g?glabel(a,q.from,q.g)+" ("+fname(a,q.from)+")":fname(a,q.from))+" a remboursé "+fname(a,q.to)+(q.note?" ("+q.note+")":""),pm(Math.round(q.amount*100)))});
  }
  title("Soldes par foyer");
  room(8);doc.setFont("helvetica","bold");doc.setFontSize(10);doc.text("Foyer",m,y);doc.text("A payé",R-70,y,{align:"right"});doc.text("Sa part",R-35,y,{align:"right"});doc.text("Solde",R,y,{align:"right"});y+=6;
@@ -568,7 +581,7 @@ function act(n,d){
  case "menu":menuModal();break;
  case "rename":modal('<h2>Renommer le compte</h2><label for="r_n">Nom</label><input id="r_n" value="'+esc(a.name)+'" maxlength="60"><div class="err" id="m_err" aria-live="polite"></div>'+acts('<button class="btn d" data-act="saveRename">Enregistrer</button>'));break;
  case "saveRename":v=$("r_n").value.trim();if(!v){$("m_err").textContent="Le nom est obligatoire.";return}a.name=v;save();closeModal();render();break;
- case "delAcc":modal("<h2>Supprimer ce compte ?</h2><p>Le compte « "+esc(a.name)+" » et toutes ses dépenses seront supprimés de cet appareil. Pensez à l'exporter avant.</p>"+acts('<button class="btn danger" data-act="delAccOk">Supprimer</button>'));break;
+ case "delAcc":modal("<h2>Supprimer ce compte ?</h2><p>Le compte « "+esc(a.name)+" » et toutes ses dépenses seront supprimés de cet appareil. Pensez à le sauvegarder avant.</p>"+acts('<button class="btn danger" data-act="delAccOk">Supprimer</button>'));break;
  case "delAccOk":S.accounts=S.accounts.filter(function(x){return x.id!==S.cur});S.cur=null;save();closeModal();render();break;
  case "share":shareModal();break;
  case "shareLink":shareLink();break;
@@ -576,7 +589,7 @@ function act(n,d){
  case "copy":try{navigator.clipboard.writeText($("sh").value).then(function(){toast("Lien copié")},function(){$("sh").select();toast("Sélectionnez et copiez le lien")})}catch(e){$("sh").select();toast("Sélectionnez et copiez le lien")}break;
  case "export":
   var b=new Blob([JSON.stringify(a,null,1)],{type:"application/json"}),u=URL.createObjectURL(b),l=document.createElement("a");
-  l.href=u;l.download=(slug(a.name)||"compte")+".json";document.body.appendChild(l);l.click();l.remove();setTimeout(function(){URL.revokeObjectURL(u)},1000);closeModal();toast("Fichier exporté");break;
+  l.href=u;l.download="BZH_Counts_"+(slug(a.name)||"compte")+"_sauvegarde.json";document.body.appendChild(l);l.click();l.remove();setTimeout(function(){URL.revokeObjectURL(u)},1000);closeModal();toast("Sauvegarde créée (fichier .json)");break;
  case "addFoyer":foyerModal(null);break;
  case "editFoyer":foyerModal(d.id);break;
  case "saveFoyer":
@@ -627,15 +640,13 @@ function act(n,d){
   save();closeModal();S.tab="dep";render();break;
  case "delExp":if(D&&D.id){var did=D.id;a.expenses=a.expenses.filter(function(x){return x.id!==did});save();closeModal();render()}break;
  case "view":S.view=d.v;render();break;
- case "payNew":payModal(d.from,d.to,d.g||"",parseInt(d.c,10)||0);break;
- case "payAdd":payModal("","","",0);break;
+ case "payAdd":payModal();break;
+
  case "paySave":
-  var q={id:uid(),from:PAY.from,to:PAY.to,g:PAY.g||"",amount:amountOf($("q_a").value),date:$("q_d").value||today(),note:$("q_n").value.trim()};
-  if(!PAY.from){q.from=$("q_f").value;q.to=$("q_t").value}
+  var q={id:uid(),from:$("q_f").value,to:$("q_t").value,g:$("q_g").value,amount:amountOf($("q_a").value),date:$("q_d").value||today(),note:$("q_n").value.trim()};
   if(!q.from||!q.to){$("m_err").textContent="Choisissez qui a remboursé et à qui.";return}
   if(q.from===q.to){$("m_err").textContent="Les deux foyers doivent être différents.";return}
   if(!(q.amount>0)){$("m_err").textContent="Saisissez un montant supérieur à 0.";return}
-  var mx=parseInt(d.max,10)||0;if(mx&&Math.round(q.amount*100)>mx){$("m_err").textContent="Le montant dépasse ce qui reste à rembourser ("+money(mx)+").";return}
   a.payments=a.payments||[];a.payments.push(q);save();closeModal();S.tab="soldes";render();toast("Remboursement enregistré");break;
  case "delPay":modal("<h2>Supprimer ce remboursement ?</h2><p>Il sera de nouveau compté comme à rembourser.</p>"+acts('<button class="btn danger" data-act="delPayOk" data-id="'+d.id+'">Supprimer</button>'));break;
  case "delPayOk":a.payments=(a.payments||[]).filter(function(z){return z.id!==d.id});save();closeModal();render();break;
@@ -655,10 +666,12 @@ document.addEventListener("change",function(e){
  var t=e.target;
  if(t.id==="x_b"&&D){readDraft();D.benId=t.value;resetParts();expForm();return}
  if(t.id&&t.id.indexOf("x_c_")===0){var ci=$("x_cf_"+t.id.slice(4));if(ci)ci.hidden=t.value!=="3"}
+ if(t.id==="q_f"){$("q_g").innerHTML=payOpts(acc(),t.value,"");payHint()}
+ if(t.id==="q_t")payHint();
  if(t.classList.contains("xm")){var mi=document.querySelector('input.xmf[data-p="'+t.value+'"]');if(mi)mi.hidden=!t.checked}
  if(t.id==="x_p"||t.classList.contains("xp")||t.classList.contains("xm")||t.classList.contains("xf"))updateSum();
  if(t.id==="imp"&&t.files[0]){
-  var r=new FileReader();r.onload=function(){try{var o=JSON.parse(r.result);if(!validAcc(o))throw 0;adopt(o);toast("Compte importé")}catch(x){toast("Fichier non reconnu")}t.value=""};r.readAsText(t.files[0]);
+  var r=new FileReader();r.onload=function(){try{var o=JSON.parse(r.result);if(!validAcc(o))throw 0;adopt(o);toast("Sauvegarde restaurée")}catch(x){toast("Fichier non reconnu")}t.value=""};r.readAsText(t.files[0]);
  }
 });
 document.addEventListener("input",function(e){if(e.target.id==="x_a"||e.target.classList.contains("xf"))updateSum()});
