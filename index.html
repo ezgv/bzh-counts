@@ -297,7 +297,7 @@ function render(){
  var app=$("app");
  var a=acc();
  if(!a){S.cur=null;app.innerHTML=homeHTML();return}
- var h='<div class="top"><button class="btn sm" data-act="home" aria-label="Retour aux comptes">←</button><h1>Comptes : '+esc(a.name)+'</h1><button class="btn sm" data-act="menu" aria-label="Menu du compte">⋯</button></div>';
+ var h='<div class="top"><button class="btn sm" data-act="home" aria-label="Retour aux comptes">←</button><h1>Comptes : '+esc(a.name)+'</h1><button class="btn k sm" data-act="menu" aria-label="Menu du compte : partager, sauvegarder, renommer">⋯ Menu</button></div>';
  h+=S.tab==="foyers"?foyersHTML(a):S.tab==="dep"?depHTML(a):soldesHTML(a);
  function t(k,l,c){return '<button class="nav '+c+(S.tab===k?" on":"")+'" data-act="tab" data-v="'+k+'" aria-current="'+(S.tab===k?"page":"false")+'">'+l+"</button>"}
  h+='<nav class="navbar">'+t("dep","Dépenses","d")+t("soldes","Soldes","s")+t("foyers","Foyers","p")+"</nav>";
@@ -374,7 +374,23 @@ function soldesHTML(a){
  h+='</table><div class="mut" style="margin-top:6px">Total des soldes : '+money(tot)+". Solde positif : le foyer doit recevoir. Négatif : il doit payer."+(pays.length?" Le solde tient compte des remboursements déjà faits.":"")+"</div></div>";
 
  var tl=transferList(a),il=internalDebts(a);
- h+='<div class="card cs"><b class="ts">Qui rembourse qui</b>';
+ var ud=unitDebts(a);
+ h+='<div class="card cs"><b class="ts">Remboursements par individu / couple</b>';
+ if(!ud.length)h+='<p class="mut" style="margin:6px 0 0">Rien à rembourser pour l\'instant.</p>';
+ ud.forEach(function(u){
+  h+='<div class="tr">';
+  if(u.owes.length){
+   h+='<div class="row"><b><i class="dot"></i>'+esc(cap(u.label))+' doit</b><b>'+money(u.tot)+'</b></div><div class="mut" style="padding-left:18px;margin-top:-2px">Foyer '+esc(fname(a,u.F))+"</div>";
+   u.owes.forEach(function(o){h+='<div class="row dl"><span>à '+esc(o.to)+" pour "+esc(listFr(o.titles))+(o.ded?" (après déduction de "+money(o.ded)+")":"")+"</span><span>"+money(o.c)+"</span></div>"});
+  }
+  if(u.recv.length){
+   h+='<div class="row"><b><i class="dot"></i>'+esc(cap(u.label))+' doit percevoir</b><b>'+money(u.rtot)+'</b></div>'+(u.owes.length?"":'<div class="mut" style="padding-left:18px;margin-top:-2px">Foyer '+esc(fname(a,u.F))+"</div>");
+   u.recv.forEach(function(o){h+='<div class="row dl"><span>de '+esc(o.from)+"</span><span>"+money(o.c)+"</span></div>"});
+  }
+  h+="</div>";
+ });
+ h+="</div>";
+ h+='<div class="card cs"><b class="ts">Détails remboursements dûs</b>';
  if(!tl.length&&!il.length)h+='<p class="mut" style="margin:6px 0 0">'+(a.expenses.length?"Tout est remboursé : les comptes sont équilibrés.":"Ajoutez des dépenses pour voir les remboursements.")+"</p>";
  tl.forEach(function(t){
   h+='<div class="tr"><div class="row"><b>Foyer '+esc(fname(a,t.from))+" → Foyer "+esc(fname(a,t.to))+"</b><b>"+money(t.c)+"</b></div>";
@@ -393,22 +409,6 @@ function soldesHTML(a){
   t.paidF.forEach(function(q){multi=true;h+='<div class="row sub"><span>Déjà remboursé le '+dfr(q.date)+" par Foyer "+esc(fname(a,t.from))+'</span><b>− '+money(Math.round(q.amount*100))+"</b></div>"});
   t.paidBack.forEach(function(q){multi=true;h+='<div class="row sub"><span>Remboursé en sens inverse le '+dfr(q.date)+'</span><b>+ '+money(Math.round(q.amount*100))+"</b></div>"});
   if(multi||t.groups.length>1)h+='<div class="row sub" style="margin-top:6px"><b>Total à verser par Foyer '+esc(fname(a,t.from))+" à Foyer "+esc(fname(a,t.to))+"</b><b>"+money(t.c)+"</b></div>";
-  h+="</div>";
- });
- h+="</div>";
- var ud=unitDebts(a);
- h+='<div class="card cs"><b class="ts">Restant dû par individu / couple</b>';
- if(!ud.length)h+='<p class="mut" style="margin:6px 0 0">Rien à rembourser pour l\'instant.</p>';
- ud.forEach(function(u){
-  h+='<div class="tr">';
-  if(u.owes.length){
-   h+='<div class="row"><b><i class="dot"></i>'+esc(cap(u.label))+' doit</b><b>'+money(u.tot)+'</b></div><div class="mut" style="padding-left:18px;margin-top:-2px">Foyer '+esc(fname(a,u.F))+"</div>";
-   u.owes.forEach(function(o){h+='<div class="row dl"><span>à '+esc(o.to)+" pour "+esc(listFr(o.titles))+(o.ded?" (après déduction de "+money(o.ded)+")":"")+"</span><span>"+money(o.c)+"</span></div>"});
-  }
-  if(u.recv.length){
-   h+='<div class="row"><b><i class="dot"></i>'+esc(cap(u.label))+' doit percevoir</b><b>'+money(u.rtot)+'</b></div>'+(u.owes.length?"":'<div class="mut" style="padding-left:18px;margin-top:-2px">Foyer '+esc(fname(a,u.F))+"</div>");
-   u.recv.forEach(function(o){h+='<div class="row dl"><span>de '+esc(o.from)+"</span><span>"+money(o.c)+"</span></div>"});
-  }
   h+="</div>";
  });
  h+="</div>";
@@ -566,7 +566,7 @@ function payModal(){
  modal('<h2>Enregistrer un remboursement</h2><label for="q_f">Qui rembourse (foyer)</label><select id="q_f"><option value="">Choisir…</option>'+o+'</select><label for="q_g">Payé par</label><select id="q_g"><option value="">Tout le foyer</option></select><label for="q_t">À qui (foyer)</label><select id="q_t"><option value="">Choisir…</option>'+o+'</select><div id="q_pw" hidden><label for="q_p">À qui (personne du foyer)</label><select id="q_p"></select></div><div class="mut" id="q_h" aria-live="polite" style="margin-top:6px"></div><label for="q_a">Montant remboursé (€)</label><input id="q_a" inputmode="decimal"><label for="q_d">Date</label><input id="q_d" type="date" value="'+today()+'"><label for="q_n">Note (optionnel)</label><input id="q_n" maxlength="80" placeholder="Virement, espèces…"><div class="err" id="m_err" aria-live="polite"></div>'+acts('<button class="btn s" data-act="paySave">Enregistrer</button>'));
 }
 function menuModal(){
- modal('<h2>'+esc(acc().name)+'</h2><button class="btn full" data-act="share">Partager (lien)</button><button class="btn full" data-act="export">Sauvegarder (fichier)</button><p class="mut" style="margin:0 0 10px">La sauvegarde crée un fichier de ce compte. Il se réimporte avec « Restaurer une sauvegarde » sur l\'écran d\'accueil.</p><button class="btn full" data-act="rename">Renommer</button><button class="btn danger full" data-act="delAcc">Supprimer le compte</button><button class="btn full" data-act="close">Fermer</button>');
+ modal('<h2>'+esc(acc().name)+'</h2><button class="btn full" data-act="share">Partager / Exporter</button><button class="btn full" data-act="export">Sauvegarder (fichier)</button><p class="mut" style="margin:0 0 10px">La sauvegarde crée un fichier de ce compte. Il se réimporte avec « Restaurer une sauvegarde » sur l\'écran d\'accueil.</p><button class="btn full" data-act="rename">Renommer</button><button class="btn danger full" data-act="delAcc">Supprimer le compte</button><button class="btn full" data-act="close">Fermer</button>');
 }
 function enc(o){return encodeURIComponent(btoa(unescape(encodeURIComponent(JSON.stringify(o)))))}
 function dec(s){return JSON.parse(decodeURIComponent(escape(atob(decodeURIComponent(s)))))}
@@ -577,7 +577,7 @@ function adopt(o){var a={id:uid(),name:String(o.name||"Compte importé"),foyers:
 /* Partage */
 function shareModal(){
  loadJsPdf(function(){},function(){});
- modal('<h2>Partager le compte</h2><p class="mut" style="margin-top:0">Deux formats, à choisir selon ce que vous voulez faire.</p>'
+ modal('<h2>Partager / Exporter le compte</h2><p class="mut" style="margin-top:0">Deux formats, à choisir selon ce que vous voulez faire.</p>'
  +'<div class="opt" style="border-color:var(--s-b)"><b class="ts">Option 1 : rapport PDF</b><p>Un document à lire : remboursements, soldes et liste des dépenses, figé à la date du jour. Vous l\'envoyez par e-mail, WhatsApp ou une autre messagerie. Le destinataire n\'a pas besoin de l\'application.</p><button class="btn s full" data-act="sharePdf">Envoyer le rapport PDF</button></div>'
  +'<div class="opt" style="border-color:var(--d-b)"><b class="td">Option 2 : lien vers l\'application</b><p>Le destinataire ouvre l\'application avec une copie du compte telle qu\'elle est à cet instant. Ensuite, chacun travaille sur sa propre copie : les modifications faites après l\'envoi ne circulent pas.</p><button class="btn d full" data-act="shareLink">Envoyer ou copier le lien</button></div>'
  +'<button class="btn full" data-act="close">Fermer</button>');
@@ -618,7 +618,7 @@ function buildPdf(a){
   y+=1});
  var ud=unitDebts(a);
  if(ud.length){
-  title("Restant dû par individu ou couple");
+  title("Remboursements par individu / couple");
   ud.forEach(function(u){
    if(u.owes.length){line(cap(u.label)+" (Foyer "+fname(a,u.F)+") doit",pm(u.tot),true);u.owes.forEach(function(o){note("     à "+o.to+" pour "+listFr(o.titles)+(o.ded?" (après déduction de "+pm(o.ded)+")":"")+" : "+pm(o.c))})}
    if(u.recv.length){line(cap(u.label)+" (Foyer "+fname(a,u.F)+") doit percevoir",pm(u.rtot),true);u.recv.forEach(function(o){note("     de "+o.from+" : "+pm(o.c))})}
