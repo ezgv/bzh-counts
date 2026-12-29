@@ -17,18 +17,19 @@
 --d-b:#993C1D;--d-bg:#FAECE7;--d-tx:#712B13;
 --s-b:#0F6E56;--s-bg:#E1F5EE;--s-tx:#085041;
 --pos:#27500A;--neg:#A32D2D}
+:root{--rcmix:1.2%}
 :root{color-scheme:light dark}
 :root[data-theme=light]{color-scheme:light}
 :root[data-theme=dark]{color-scheme:dark;--bg:#1a1a19;--card:#242423;--tx:#ececea;--tx2:#a8a69f;--line:#3a3a38;
 --p-b:#85B7EB;--p-bg:#0C2A47;--p-tx:#B5D4F4;
 --d-b:#F0997B;--d-bg:#3a1f14;--d-tx:#F5C4B3;
 --s-b:#5DCAA5;--s-bg:#0b2e25;--s-tx:#9FE1CB;
---pos:#97C459;--neg:#F09595}
+--pos:#97C459;--neg:#F09595;--rcmix:26%}
 @media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#1a1a19;--card:#242423;--tx:#ececea;--tx2:#a8a69f;--line:#3a3a38;
 --p-b:#85B7EB;--p-bg:#0C2A47;--p-tx:#B5D4F4;
 --d-b:#F0997B;--d-bg:#3a1f14;--d-tx:#F5C4B3;
 --s-b:#5DCAA5;--s-bg:#0b2e25;--s-tx:#9FE1CB;
---pos:#97C459;--neg:#F09595}}
+--pos:#97C459;--neg:#F09595;--rcmix:26%}}
 .th .btn.on{background:var(--tx);color:var(--bg);border-color:var(--tx)}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
@@ -82,7 +83,8 @@ input.xf{font-size:13px}
 .tr .sub{font-size:13px;padding:6px 0 0 10px}
 .dl{font-size:13px;color:var(--mut);padding:2px 0 2px 24px;gap:8px}
 .row>b:last-child,.row>span:last-child{white-space:nowrap}
-.sc{background:rgba(15,110,86,.07);background:color-mix(in srgb,var(--s-b) 8%,transparent);border-radius:8px;padding:8px 10px;margin:6px 0 6px 18px;color:var(--tx)}
+.sc{background:rgba(15,110,86,.02);background:color-mix(in srgb,var(--s-b) var(--rcmix),transparent);border:1px solid color-mix(in srgb,var(--s-b) 38%,transparent);border-radius:8px;padding:7px 9px;margin:6px 0 6px 18px;color:var(--tx)}
+.sc.rc{background:color-mix(in srgb,var(--s-b) 8%,transparent);border-color:transparent}
 .dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--s-b);margin-right:8px;vertical-align:baseline}
 .err{min-height:20px;color:var(--neg);font-size:13px;margin-top:8px}
 table{width:100%;border-collapse:collapse;font-size:14px}
@@ -429,8 +431,8 @@ function soldesHTML(a){
    u.owes.forEach(function(o){h+='<div class="row dl sc"><span>à '+esc(o.to)+" pour "+esc(listFr(o.titles))+(o.ded?" (après déduction de "+money(o.ded)+")":"")+"</span><span>"+money(o.c)+"</span></div>"});
   }
   if(u.recv.length){
-   h+='<div class="row"><b><i class="dot"></i>'+esc(cap(u.label))+' doit recevoir</b><b>'+money(u.rtot)+'</b></div>'+(u.owes.length?"":'<div class="mut" style="padding-left:18px;margin-top:-2px">Foyer '+esc(fname(a,u.F))+"</div>");
-   u.recv.forEach(function(o){h+='<div class="row dl sc"><span>'+esc(o.from)+(o.titles.length?" pour "+esc(listFr(o.titles)):"")+(o.ded?" (après déduction de "+money(o.ded)+")":"")+"</span><span>"+money(o.c)+"</span></div>"});
+   h+=(u.owes.length?'<div style="height:10px"></div>':"")+'<div class="row"><b><i class="dot"></i>'+esc(cap(u.label))+' doit recevoir</b><b>'+money(u.rtot)+'</b></div>'+(u.owes.length?"":'<div class="mut" style="padding-left:18px;margin-top:-2px">Foyer '+esc(fname(a,u.F))+"</div>");
+   u.recv.forEach(function(o){h+='<div class="row dl sc rc"><span>'+esc(o.from)+(o.titles.length?" pour "+esc(listFr(o.titles)):"")+(o.ded?" (après déduction de "+money(o.ded)+")":"")+"</span><span>"+money(o.c)+"</span></div>"});
   }
   h+="</div>";
  });
@@ -653,7 +655,7 @@ function buildPdf(a){
  function bullet(){doc.setFillColor(G[0],G[1],G[2]);doc.circle(m+1.6,y-1.4,1.3,"F")}
  function txt(c){doc.setTextColor(c[0],c[1],c[2])}
  function row(t,amt,o){o=o||{};room(8);doc.setFont("helvetica",o.bold?"bold":"normal");doc.setFontSize(o.size||10.5);txt(o.col||TX);var w=doc.splitTextToSize(String(t),R-m-(amt?42:8)-(o.ind||6));if(o.bullet)bullet();if(o.tri){doc.setFillColor(G[0],G[1],G[2]);doc.triangle(m+1,y-3.4,m+1,y+0.6,m+5,y-1.4,"F")}doc.text(w,m+(o.ind||6),y);if(amt)doc.text(String(amt),R,y,{align:"right"});y+=(o.lh||5.4)*w.length;if(o.sub){doc.setFont("helvetica","normal");doc.setFontSize(9.5);txt(GR);doc.text(o.sub,m+(o.ind||6),y);y+=5}txt(TX)}
- function chip(t,amt){doc.setFont("helvetica","normal");doc.setFontSize(10);var w=doc.splitTextToSize(String(t),R-m-8-6-32),h=5*w.length+2.4;room(h+3);doc.setFillColor(PAL[0],PAL[1],PAL[2]);doc.roundedRect(m+6,y-4.1,R-m-6,h,2,2,"F");txt(TX);doc.text(w,m+9,y);doc.text(String(amt),R-3,y,{align:"right"});y+=h+1.5}
+ function chip(t,amt,lt){doc.setFont("helvetica","normal");doc.setFontSize(10);var w=doc.splitTextToSize(String(t),R-m-8-6-32),h=5*w.length+2.4;room(h+3);if(lt){doc.setFillColor(251,254,252);doc.setDrawColor(160,205,188);doc.setLineWidth(0.25)}else doc.setFillColor(PAL[0],PAL[1],PAL[2]);doc.roundedRect(m+6,y-4.1,R-m-6,h,2,2,lt?"FD":"F");doc.setLineWidth(0.2);txt(TX);doc.text(w,m+9,y);doc.text(String(amt),R-3,y,{align:"right"});y+=h+1.5}
  function item(t,amt){doc.setFont("helvetica","normal");doc.setFontSize(9.5);txt(GR);var w=doc.splitTextToSize(String(t),R-m-12-34);room(5*w.length+1);doc.text(w,m+12,y);doc.text(String(amt),R,y,{align:"right"});y+=5*w.length;txt(TX)}
  function sep(){y+=1;doc.setDrawColor(220,220,214);doc.line(m,y,R,y);y+=5}
  doc.setFont("helvetica","bold");doc.setFontSize(18);txt(TX);doc.text("BZH Counts : "+a.name,m,y);y+=7;
@@ -661,7 +663,7 @@ function buildPdf(a){
  title("Remboursements par individu / couple");
  if(!ud.length)row(a.expenses.length?"Rien à rembourser pour l'instant.":"Aucune dépense enregistrée.");
  ud.forEach(function(u,i){
-  if(u.owes.length){row(cap(u.label)+" doit",pm(u.tot),{bold:true,bullet:true,size:11.5,sub:"Foyer "+fname(a,u.F)});u.owes.forEach(function(o){chip("à "+o.to+" pour "+listFr(o.titles)+(o.ded?" (après déduction de "+pm(o.ded)+")":""),pm(o.c))})}
+  if(u.owes.length){row(cap(u.label)+" doit",pm(u.tot),{bold:true,bullet:true,size:11.5,sub:"Foyer "+fname(a,u.F)});u.owes.forEach(function(o){chip("à "+o.to+" pour "+listFr(o.titles)+(o.ded?" (après déduction de "+pm(o.ded)+")":""),pm(o.c),true)})}
   if(u.recv.length){row(cap(u.label)+" doit recevoir",pm(u.rtot),{bold:true,bullet:true,size:11.5,sub:u.owes.length?null:"Foyer "+fname(a,u.F)});u.recv.forEach(function(o){chip(o.from+(o.titles.length?" pour "+listFr(o.titles):"")+(o.ded?" (après déduction de "+pm(o.ded)+")":""),pm(o.c))})}
   if(i<ud.length-1)sep();
  });
