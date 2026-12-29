@@ -617,54 +617,55 @@ function buildPdf(a){
  function line(l,r,bold){room(7);doc.setFont("helvetica",bold?"bold":"normal");doc.setFontSize(11);var w=doc.splitTextToSize(String(l),r?R-m-40:R-m);doc.text(w,m,y);if(r)doc.text(String(r),R,y,{align:"right"});y+=6*w.length}
  function hl(t){room(7);doc.setFont("helvetica","bold");doc.setFontSize(10.5);doc.setTextColor(15,110,86);doc.setFillColor(15,110,86);doc.triangle(m+3,y-3.4,m+3,y+0.6,m+7,y-1.4,"F");var w=doc.splitTextToSize(String(t),R-m-14);doc.text(w,m+10,y);y+=5.5*w.length;doc.setTextColor(30,30,30)}
  function note(t){doc.setFont("helvetica","normal");doc.setFontSize(9.5);doc.setTextColor(95,94,90);var w=doc.splitTextToSize(String(t),R-m);room(5*w.length);doc.text(w,m,y);y+=5*w.length;doc.setTextColor(30,30,30)}
- var r=calc(a),tr=transferList(a),d=new Date().toLocaleDateString("fr-FR");
- doc.setFont("helvetica","bold");doc.setFontSize(18);doc.text("BZH Counts : "+a.name,m,y);y+=7;
- note("Rapport du "+d+". Montants en euros, arrondis au centime. Situation à cette date.");
- title("Remboursements à effectuer");
- if(!tr.length)line(a.expenses.length?"Les comptes sont équilibrés.":"Aucune dépense enregistrée.");
- tr.forEach(function(t){line("Foyer "+fname(a,t.from)+" doit à Foyer "+fname(a,t.to),pm(t.c),true);
+
+ var r=calc(a),tr=transferList(a),ud=unitDebts(a),il=internalDebts(a),d=new Date().toLocaleDateString("fr-FR"),G=[15,110,86],TX=[30,30,30],GR=[95,94,90],PAL=[232,244,238];
+ function bullet(){doc.setFillColor(G[0],G[1],G[2]);doc.circle(m+1.6,y-1.4,1.3,"F")}
+ function txt(c){doc.setTextColor(c[0],c[1],c[2])}
+ function row(t,amt,o){o=o||{};room(8);doc.setFont("helvetica",o.bold?"bold":"normal");doc.setFontSize(o.size||10.5);txt(o.col||TX);var w=doc.splitTextToSize(String(t),R-m-(amt?42:8)-(o.ind||6));if(o.bullet)bullet();if(o.tri){doc.setFillColor(G[0],G[1],G[2]);doc.triangle(m+1,y-3.4,m+1,y+0.6,m+5,y-1.4,"F")}doc.text(w,m+(o.ind||6),y);if(amt)doc.text(String(amt),R,y,{align:"right"});y+=(o.lh||5.4)*w.length;if(o.sub){doc.setFont("helvetica","normal");doc.setFontSize(9.5);txt(GR);doc.text(o.sub,m+(o.ind||6),y);y+=5}txt(TX)}
+ function chip(t,amt){doc.setFont("helvetica","normal");doc.setFontSize(10);var w=doc.splitTextToSize(String(t),R-m-8-6-32),h=5*w.length+2.4;room(h+3);doc.setFillColor(PAL[0],PAL[1],PAL[2]);doc.roundedRect(m+6,y-4.1,R-m-6,h,2,2,"F");txt(TX);doc.text(w,m+9,y);doc.text(String(amt),R-3,y,{align:"right"});y+=h+1.5}
+ function item(t,amt){doc.setFont("helvetica","normal");doc.setFontSize(9.5);txt(GR);var w=doc.splitTextToSize(String(t),R-m-12-34);room(5*w.length+1);doc.text(w,m+12,y);doc.text(String(amt),R,y,{align:"right"});y+=5*w.length;txt(TX)}
+ function sep(){y+=1;doc.setDrawColor(220,220,214);doc.line(m,y,R,y);y+=5}
+ doc.setFont("helvetica","bold");doc.setFontSize(18);txt(TX);doc.text("BZH Counts : "+a.name,m,y);y+=7;
+ note("Soldes du "+d+". Montants en euros, arrondis au centime. Situation à cette date.");
+ title("Remboursements par individu / couple");
+ if(!ud.length)row(a.expenses.length?"Rien à rembourser pour l'instant.":"Aucune dépense enregistrée.");
+ ud.forEach(function(u,i){
+  if(u.owes.length){row(cap(u.label)+" doit",pm(u.tot),{bold:true,bullet:true,size:11.5,sub:"Foyer "+fname(a,u.F)});u.owes.forEach(function(o){chip("à "+o.to+" pour "+listFr(o.titles)+(o.ded?" (après déduction de "+pm(o.ded)+")":""),pm(o.c))})}
+  if(u.recv.length){row(cap(u.label)+" doit percevoir",pm(u.rtot),{bold:true,bullet:true,size:11.5,sub:u.owes.length?null:"Foyer "+fname(a,u.F)});u.recv.forEach(function(o){chip("de "+o.from,pm(o.c))})}
+  if(i<ud.length-1)sep();
+ });
+ title("Détails remboursements dûs");
+ if(!tr.length)row("Tout est remboursé : les comptes sont équilibrés.");
+ tr.forEach(function(t,i){
+  room(34);doc.setFillColor(PAL[0],PAL[1],PAL[2]);doc.roundedRect(m,y-5,R-m,8,2,2,"F");row("Foyer "+fname(a,t.from)+" doit à Foyer "+fname(a,t.to),pm(t.c),{bold:true,size:11,ind:3});y+=1.5;
+  var multi=false;
   t.groups.forEach(function(g){
-   if(g.items.length){note("     Dû par "+g.label+" : "+pm(g.c));g.items.forEach(function(q){note("          pour "+q.title+" : "+pm(q.c))})}
-   if(g.back.length){note("     À déduire (ce que "+fname(a,t.to)+" doit "+aLbl(g.label)+") : - "+pm(g.backC));g.back.forEach(function(q){note("          pour "+q.title+" (dû par "+q.label+") : "+pm(q.c))})}
-   g.paid.forEach(function(q){note("     Déjà remboursé le "+dfr(q.date)+" par "+g.label+" : - "+pm(Math.round(q.amount*100)))});
-   hl((g.net>=0?"Reste dû par "+g.label:g.label+" à percevoir de Foyer "+fname(a,t.to))+" : "+pm(Math.abs(g.net)))});
-  t.paidF.forEach(function(q){note("     Déjà remboursé le "+dfr(q.date)+" : - "+pm(Math.round(q.amount*100)))});
-  y+=1});
- var ud=unitDebts(a);
- if(ud.length){
-  title("Remboursements par individu / couple");
-  ud.forEach(function(u){
-   if(u.owes.length){line(cap(u.label)+" (Foyer "+fname(a,u.F)+") doit",pm(u.tot),true);u.owes.forEach(function(o){note("     à "+o.to+" pour "+listFr(o.titles)+(o.ded?" (après déduction de "+pm(o.ded)+")":"")+" : "+pm(o.c))})}
-   if(u.recv.length){line(cap(u.label)+" (Foyer "+fname(a,u.F)+") doit percevoir",pm(u.rtot),true);u.recv.forEach(function(o){note("     de "+o.from+" : "+pm(o.c))})}
-   y+=1;
+   var first=true;function o(x){x=x||{};if(first){x.bullet=true;first=false}return x}
+   if(g.items.length){row("Dû par "+g.label,pm(g.c),o({bold:true}));g.items.forEach(function(q){item("pour "+q.title,pm(q.c))})}
+   if(g.back.length){multi=true;row("À déduire : ce que Foyer "+fname(a,t.to)+" doit "+aLbl(g.label),"- "+pm(g.backC),o({bold:true}));g.back.forEach(function(q){item("pour "+q.title+" (dû par "+q.label+")",pm(q.c))})}
+   g.paid.forEach(function(q){multi=true;row("Déjà remboursé le "+dfr(q.date)+" par "+g.label,"- "+pm(Math.round(q.amount*100)),o({bold:true}))});
+   row(g.net>=0?"Reste dû par "+g.label:g.label+" à percevoir de Foyer "+fname(a,t.to),pm(Math.abs(g.net)),{bold:true,tri:true,col:G,ind:7});y+=1.5;
   });
- }
- var il=internalDebts(a);
- if(il.length){
-  title("Remboursements au sein d'un même foyer");
-  il.forEach(function(d){line(d.label+" doit à "+d.payerName+" (dans "+fname(a,d.F)+")",pm(d.c),true);d.items.forEach(function(q){note("          pour "+q.title+" : "+pm(q.c))});d.paid.forEach(function(q){note("     Déjà remboursé le "+dfr(q.date)+" : - "+pm(Math.round(q.amount*100)))});y+=1});
- }
+  t.paidF.forEach(function(q){multi=true;row("Déjà remboursé le "+dfr(q.date)+" par Foyer "+fname(a,t.from),"- "+pm(Math.round(q.amount*100)),{bold:true})});
+  if(multi||t.groups.length>1){y+=2;doc.setDrawColor(G[0],G[1],G[2]);room(10);doc.line(m+6,y-4,R,y-4);row("Total à verser par Foyer "+fname(a,t.from)+" à Foyer "+fname(a,t.to),pm(t.c),{bold:true})}
+  if(i<tr.length-1)sep();
+ });
+ title("Au sein d'un même foyer");
+ if(!il.length)row("Aucune dette entre membres d'un même foyer.");
+ il.forEach(function(d2,i){
+  row(cap(d2.label)+" doit à "+d2.payerName+" (dans Foyer "+fname(a,d2.F)+")",pm(d2.c),{bold:true,bullet:true});
+  d2.items.forEach(function(q){item("pour "+q.title,pm(q.c))});
+  d2.paid.forEach(function(q){item("Déjà remboursé le "+dfr(q.date),"- "+pm(Math.round(q.amount*100)))});
+  if(i<il.length-1)sep();
+ });
  if((a.payments||[]).length){
-  title("Remboursements déjà effectués");
-  a.payments.slice().sort(function(x,y){return x.date<y.date?-1:1}).forEach(function(q){line(dfr(q.date)+" : "+(q.g?glabel(a,q.from,q.g)+" ("+fname(a,q.from)+")":fname(a,q.from))+" a remboursé "+(q.from===q.to?pname(a,q.toP)+" (dans "+fname(a,q.to)+")":fname(a,q.to))+(q.note?" ("+q.note+")":""),pm(Math.round(q.amount*100)))});
+  title("Remboursements effectués");
+  a.payments.slice().sort(function(x,y2){return x.date<y2.date?-1:1}).forEach(function(q){row(dfr(q.date)+" : "+(q.g?glabel(a,q.from,q.g)+" (Foyer "+fname(a,q.from)+")":"Foyer "+fname(a,q.from))+" a remboursé "+(q.from===q.to?pname(a,q.toP)+" (dans Foyer "+fname(a,q.to)+")":"Foyer "+fname(a,q.to))+(q.note?" ("+q.note+")":""),pm(Math.round(q.amount*100)),{bullet:true})});
  }
- title("Soldes par foyer");
- room(8);doc.setFont("helvetica","bold");doc.setFontSize(10);doc.text("Foyer",m,y);doc.text("A payé",R-70,y,{align:"right"});doc.text("Sa part",R-35,y,{align:"right"});doc.text("Solde",R,y,{align:"right"});y+=6;
- a.foyers.forEach(function(f){var x=r[f.id];room(7);doc.setFont("helvetica","normal");doc.setFontSize(11);doc.text(f.name,m,y);doc.text(pm(x.paid),R-70,y,{align:"right"});doc.text(pm(x.owed),R-35,y,{align:"right"});doc.text((x.bal>0?"+":"")+pm(x.bal),R,y,{align:"right"});y+=6});
+ title("Par foyer");
+ room(10);doc.setFillColor(PAL[0],PAL[1],PAL[2]);doc.rect(m,y-5,R-m,7.5,"F");doc.setFont("helvetica","bold");doc.setFontSize(10);txt(TX);doc.text("Foyer",m+2,y);doc.text("A payé",R-72,y,{align:"right"});doc.text("Sa part",R-38,y,{align:"right"});doc.text("Solde",R-2,y,{align:"right"});y+=7;
+ a.foyers.forEach(function(f){var x=r[f.id];room(8);doc.setFont("helvetica","normal");doc.setFontSize(10.5);txt(TX);doc.text("Foyer "+f.name,m+2,y);doc.text(pm(x.paid),R-72,y,{align:"right"});doc.text(pm(x.owed),R-38,y,{align:"right"});doc.setFont("helvetica","bold");doc.text((x.bal>0?"+":"")+pm(x.bal),R-2,y,{align:"right"});y+=2;doc.setDrawColor(225,225,220);doc.line(m,y,R,y);y+=5});
  note("Solde positif : le foyer doit recevoir. Solde négatif : le foyer doit payer."+((a.payments||[]).length?" Les soldes tiennent compte des remboursements déjà effectués.":""));
- title("Dépenses ("+a.expenses.length+")");
- a.expenses.forEach(function(x){
-  var sp=split(x),p=person(a,x.payerId);
-  line(x.title,pm(sp.c),true);
-  note("Pour : "+benLabel(a,x)+". Payé par : "+(p?p.name+" ("+fname(a,p.foyerId)+")":"(supprimé)")+". "+descr(sp,pm)+". "+repart(a,sp,pm)+".");
-  y+=1;
- });
- if(!a.expenses.length)line("Aucune dépense.");
- title("Foyers et participants");
- a.foyers.forEach(function(f){
-  var ps=a.people.filter(function(p){return p.foyerId===f.id}).map(function(p){return p.name+(f.couple&&f.couple.indexOf(p.id)>=0?" (couple)":"")});
-  line(f.name+" : "+ps.join(", "));
- });
  return doc;
 }
 function sharePdf(){
