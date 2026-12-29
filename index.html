@@ -279,14 +279,45 @@ function internalDebts(a){
 function aLbl(l){return /^le couple/.test(l)?l.replace(/^le couple/,"au couple"):"à "+l}
 function cap(l){return l.charAt(0).toUpperCase()+l.slice(1)}
 function listFr(l){return l.length<2?l.join(""):l.slice(0,-1).join(", ")+" et "+l[l.length-1]}
+function uniq(l){return l.filter(function(x,i){return l.indexOf(x)===i})}
+function dist(total,w){
+ var N=w.reduce(function(t,v){return t+v},0),out=w.map(function(){return 0});if(!N||!total)return out;
+ var g=0;w.forEach(function(v,i){out[i]=Math.floor(total*v/N);g+=out[i]});
+ var rem=total-g;for(var i=0;rem>0;i=(i+1)%w.length){if(w[i]>0){out[i]++;rem--}}
+ return out;
+}
 function unitDebts(a){
- var M={},ord=[];
- function U(F,key,label){var k=F+"|"+key;if(!M[k]){M[k]={F:F,key:key,label:label,owes:[],recv:[]};ord.push(k)}return M[k]}
- transferList(a).forEach(function(t){t.groups.forEach(function(g){
-  if(g.net>0)U(t.from,g.key,g.label).owes.push({to:"Foyer "+fname(a,t.to),c:g.net,titles:g.items.map(function(q){return q.title}),ded:g.backC});
-  else if(g.net<0)U(t.from,g.key,g.label).recv.push({from:"Foyer "+fname(a,t.to),c:-g.net});
- })});
- internalDebts(a).forEach(function(d){U(d.F,d.g,d.label).owes.push({to:d.payerName,c:d.c,titles:d.items.map(function(q){return q.title}),ded:0})});
+ var pd=pairData(a),F=a.foyers,M={},ord=[];
+ function unit(fid,key,label){var k=fid+"|"+key;if(!M[k]){M[k]={F:fid,key:key,label:label,owes:[],recv:[]};ord.push(k)}return M[k]}
+ function sc(l){return l.reduce(function(t,q){return t+q.c},0)}
+ function cents(q){return Math.round(q.amount*100)}
+ for(var i=0;i<F.length;i++)for(var j=i+1;j<F.length;j++){
+  var A=F[i].id,B=F[j].id,gA=groups(a,F[i]),gB=groups(a,F[j]),itAB=pd.items[A+"|"+B]||[],itBA=pd.items[B+"|"+A]||[];
+  var netA=gA.map(function(g){return sc(itAB.filter(function(q){return q.g===g.key}))-sc(itBA.filter(function(q){return q.pg===g.key}))});
+  var netB=gB.map(function(g){return sc(itBA.filter(function(q){return q.g===g.key}))-sc(itAB.filter(function(q){return q.pg===g.key}))});
+  var preA=netA.slice(),preB=netB.slice(),X=0,Y=0,uA=0,uB=0;
+  payOf(a,A,B).forEach(function(q){var c=cents(q),k=gA.map(function(g){return g.key}).indexOf(q.g);X+=c;if(q.g&&k>=0)netA[k]-=c;else uA+=c});
+  payOf(a,B,A).forEach(function(q){var c=cents(q),k=gB.map(function(g){return g.key}).indexOf(q.g);Y+=c;if(q.g&&k>=0)netB[k]-=c;else uB+=c});
+  dist(uA,preA.map(function(v){return Math.max(0,v)})).forEach(function(v,k){netA[k]-=v});
+  dist(uB,preB.map(function(v){return Math.max(0,v)})).forEach(function(v,k){netB[k]-=v});
+  dist(X,preB.map(function(v){return Math.max(0,-v)})).forEach(function(v,k){netB[k]+=v});
+  dist(Y,preA.map(function(v){return Math.max(0,-v)})).forEach(function(v,k){netA[k]+=v});
+  function emit(fid,gs,net,pay,rec,other){
+   gs.forEach(function(g,k){
+    var n=net[k];if(!n)return;
+    var P=pay.filter(function(q){return q.g===g.key}),R=rec.filter(function(q){return q.pg===g.key});
+    if(n>0)unit(fid,g.key,g.label).owes.push({to:"Foyer "+fname(a,other),c:n,titles:uniq(P.map(function(q){return q.title})),ded:sc(R)});
+    else unit(fid,g.key,g.label).recv.push({from:"de Foyer "+fname(a,other),c:-n,titles:uniq(R.map(function(q){return q.title})),ded:sc(P)});
+   });
+  }
+  emit(A,gA,netA,itAB,itBA,B);
+  emit(B,gB,netB,itBA,itAB,A);
+ }
+ internalDebts(a).forEach(function(d){
+  unit(d.F,d.g,d.label).owes.push({to:d.payerName,c:d.c,titles:uniq(d.items.map(function(q){return q.title})),ded:0});
+  var pk=gkeyOf(a,person(a,d.payerId));
+  unit(d.F,pk,glabel(a,d.F,pk)).recv.push({from:/^le couple/.test(d.label)?d.label.replace(/^le couple/,"du couple"):"de "+d.label,c:d.c,titles:uniq(d.items.map(function(q){return q.title})),ded:0});
+ });
  function ix(u){var f=foyer(a,u.F),gi=f?groups(a,f).map(function(g){return g.key}).indexOf(u.key):0;return a.foyers.indexOf(f)*100+gi}
  return ord.map(function(k){var u=M[k];u.tot=u.owes.reduce(function(t,o){return t+o.c},0);u.rtot=u.recv.reduce(function(t,o){return t+o.c},0);return u}).sort(function(x,y){return ix(x)-ix(y)});
 }
@@ -398,8 +429,8 @@ function soldesHTML(a){
    u.owes.forEach(function(o){h+='<div class="row dl sc"><span>à '+esc(o.to)+" pour "+esc(listFr(o.titles))+(o.ded?" (après déduction de "+money(o.ded)+")":"")+"</span><span>"+money(o.c)+"</span></div>"});
   }
   if(u.recv.length){
-   h+='<div class="row"><b><i class="dot"></i>'+esc(cap(u.label))+' doit percevoir</b><b>'+money(u.rtot)+'</b></div>'+(u.owes.length?"":'<div class="mut" style="padding-left:18px;margin-top:-2px">Foyer '+esc(fname(a,u.F))+"</div>");
-   u.recv.forEach(function(o){h+='<div class="row dl sc"><span>de '+esc(o.from)+"</span><span>"+money(o.c)+"</span></div>"});
+   h+='<div class="row"><b><i class="dot"></i>'+esc(cap(u.label))+' doit recevoir</b><b>'+money(u.rtot)+'</b></div>'+(u.owes.length?"":'<div class="mut" style="padding-left:18px;margin-top:-2px">Foyer '+esc(fname(a,u.F))+"</div>");
+   u.recv.forEach(function(o){h+='<div class="row dl sc"><span>'+esc(o.from)+(o.titles.length?" pour "+esc(listFr(o.titles)):"")+(o.ded?" (après déduction de "+money(o.ded)+")":"")+"</span><span>"+money(o.c)+"</span></div>"});
   }
   h+="</div>";
  });
@@ -631,7 +662,7 @@ function buildPdf(a){
  if(!ud.length)row(a.expenses.length?"Rien à rembourser pour l'instant.":"Aucune dépense enregistrée.");
  ud.forEach(function(u,i){
   if(u.owes.length){row(cap(u.label)+" doit",pm(u.tot),{bold:true,bullet:true,size:11.5,sub:"Foyer "+fname(a,u.F)});u.owes.forEach(function(o){chip("à "+o.to+" pour "+listFr(o.titles)+(o.ded?" (après déduction de "+pm(o.ded)+")":""),pm(o.c))})}
-  if(u.recv.length){row(cap(u.label)+" doit percevoir",pm(u.rtot),{bold:true,bullet:true,size:11.5,sub:u.owes.length?null:"Foyer "+fname(a,u.F)});u.recv.forEach(function(o){chip("de "+o.from,pm(o.c))})}
+  if(u.recv.length){row(cap(u.label)+" doit recevoir",pm(u.rtot),{bold:true,bullet:true,size:11.5,sub:u.owes.length?null:"Foyer "+fname(a,u.F)});u.recv.forEach(function(o){chip(o.from+(o.titles.length?" pour "+listFr(o.titles):"")+(o.ded?" (après déduction de "+pm(o.ded)+")":""),pm(o.c))})}
   if(i<ud.length-1)sep();
  });
  title("Détails remboursements dûs");
