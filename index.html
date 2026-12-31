@@ -617,6 +617,21 @@ function menuModal(){
 }
 function enc(o){return encodeURIComponent(btoa(unescape(encodeURIComponent(JSON.stringify(o)))))}
 function dec(s){return JSON.parse(decodeURIComponent(escape(atob(decodeURIComponent(s)))))}
+function b64u(buf){var b="",i;for(i=0;i<buf.length;i++)b+=String.fromCharCode(buf[i]);return btoa(b).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"")}
+function unb64u(t){t=t.replace(/-/g,"+").replace(/_/g,"/");while(t.length%4)t+="=";var b=atob(t),u=new Uint8Array(b.length),i;for(i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return u}
+function pipeBytes(bytes,stream){var w=stream.writable.getWriter();w.write(bytes);w.close();return new Response(stream.readable).arrayBuffer().then(function(x){return new Uint8Array(x)})}
+function encZip(o){
+ if(typeof CompressionStream==="undefined")return Promise.resolve("#import="+enc(o));
+ return pipeBytes(new TextEncoder().encode(JSON.stringify(o)),new CompressionStream("deflate-raw")).then(function(u){return "#zip="+b64u(u)}).catch(function(){return "#import="+enc(o)});
+}
+function decHash(h){
+ if(h.indexOf("#zip=")===0){
+  if(typeof DecompressionStream==="undefined")return Promise.reject(new Error("nozip"));
+  return pipeBytes(unb64u(h.slice(5)),new DecompressionStream("deflate-raw")).then(function(u){return JSON.parse(new TextDecoder().decode(u))});
+ }
+ if(h.indexOf("#import=")===0)return Promise.resolve(dec(h.slice(8)));
+ return Promise.reject(new Error("none"));
+}
 function validAcc(o){return o&&Array.isArray(o.foyers)&&Array.isArray(o.people)&&Array.isArray(o.expenses)}
 function adopt(o){var a={id:uid(),name:String(o.name||"Compte importé"),foyers:o.foyers,people:o.people,expenses:o.expenses,payments:o.payments||[]};a.expenses.forEach(function(x){x.parts=x.parts||{};x.amount=Number(x.amount)||0});S.accounts.push(a);save();S.cur=a.id;S.tab="dep";closeModal();render()}
 
@@ -630,9 +645,11 @@ function shareModal(){
  +'<button class="btn full" data-act="close">Fermer</button>');
 }
 function shareLink(){
- var a=acc(),link=location.href.split("#")[0]+"#import="+enc(a);
- if(navigator.share){navigator.share({title:"BZH Counts : "+a.name,text:"Compte « "+a.name+" » (copie à ce jour)",url:link}).catch(function(e){if(!e||e.name!=="AbortError")showLink(link)});return}
- showLink(link);
+ var a=acc();
+ encZip(a).then(function(h){var link=location.href.split("#")[0]+h;
+  if(navigator.share){navigator.share({title:"BZH Counts : "+a.name,text:"Compte « "+a.name+" » (copie à ce jour)",url:link}).catch(function(e){if(!e||e.name!=="AbortError")showLink(link)});return}
+  showLink(link);
+ });
 }
 function showLink(link){
  modal('<h2>Lien vers l\'application</h2><p class="mut" style="margin-top:0">Copie du compte à l\'instant T. Les modifications faites ensuite ne se synchronisent pas.</p><label for="sh">Lien</label><textarea id="sh" rows="4" readonly>'+esc(link)+'</textarea>'+acts('<button class="btn d" data-act="copy">Copier le lien</button>'));
@@ -829,8 +846,8 @@ document.addEventListener("change",function(e){
 document.addEventListener("input",function(e){if(e.target.id==="q_a")e.target.dataset.auto="";if(e.target.id==="x_a"||e.target.classList.contains("xf"))updateSum()});
 
 load();
-if(location.hash.indexOf("#import=")===0){
- try{var o=dec(location.hash.slice(8));if(validAcc(o)){pendingImport=o;history.replaceState(null,"",location.pathname+location.search);render();modal("<h2>Compte reçu</h2><p>Importer le compte « "+esc(o.name)+" » ("+o.foyers.length+" foyers, "+o.expenses.length+" dépenses) sur cet appareil ? C'est une copie : vos modifications ne seront pas renvoyées à l'expéditeur.</p>"+acts('<button class="btn d" data-act="importOk">Importer</button>'))}}catch(e){toast("Lien de partage illisible")}
+if(location.hash.indexOf("#import=")===0||location.hash.indexOf("#zip=")===0){
+ decHash(location.hash).then(function(o){if(validAcc(o)){pendingImport=o;history.replaceState(null,"",location.pathname+location.search);render();modal("<h2>Compte reçu</h2><p>Importer le compte « "+esc(o.name)+" » ("+o.foyers.length+" foyers, "+o.expenses.length+" dépenses) sur cet appareil ? C'est une copie : vos modifications ne seront pas renvoyées à l'expéditeur.</p>"+acts('<button class="btn d" data-act="importOk">Importer</button>'))}else toast("Lien de partage illisible")}).catch(function(){toast("Lien de partage illisible")});
 }
 render();
 </script>
